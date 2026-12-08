@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Inline css/app.css and every js/*.js into one self-contained HTML file.
+
+Usage: python3 -I tools/bundle.py   ->  dist/CSSS_Hinge_Analyser.html
+"""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+html = (ROOT / "index.html").read_text(encoding="utf-8")
+
+
+def css(m):
+    return "<style>\n" + (ROOT / m.group(1)).read_text(encoding="utf-8") + "\n</style>"
+
+
+def js(m):
+    p = ROOT / m.group(1)
+    if not p.exists():
+        return ""
+    # a literal "</script" inside the code would end the inline tag early
+    code = p.read_text(encoding="utf-8").replace("</script", "<\\/script")
+    return f"<script>/* {m.group(1)} */\n{code}\n</script>"
+
+
+html = re.sub(r'<link rel="stylesheet" href="([^"]+)">', css, html)
+html = re.sub(r'<script src="([^"]+)"></script>', js, html)
+out = ROOT / "dist" / "CSSS_Hinge_Analyser.html"
+out.parent.mkdir(exist_ok=True)
+out.write_text(html, encoding="utf-8")
+print(f"wrote {out} ({out.stat().st_size // 1024} KB)")
