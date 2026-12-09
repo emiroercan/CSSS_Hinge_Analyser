@@ -296,6 +296,7 @@ html:not(.touch) .touch-only{display:none!important}
   #landing h1{font-size:36px}
 }
 @media (max-width:400px){.brand{font-size:17px}}
+#v-styles.auto .tgt-only{display:none!important}
 </style>
 </head>
 <body>
@@ -320,7 +321,7 @@ html:not(.touch) .touch-only{display:none!important}
 
 <section id="landing">
   <h1>CSSS Hinge Analyser</h1>
-  <p class="lede">Open your own Hinge data export and see it the way the app never shows it: every version of your profile, your chats, every like you sent, and where every profile went.</p>
+  <p class="lede">Open your own Hinge data export and see it the way the app never shows it: every version of your profile, your chats, every like you sent, and your swipeflow.</p>
   <div class="drop" id="drop">
     <div class="dt">Your Hinge export</div>
     <div class="ds"><span class="desktop-only">Drop the <b>.zip</b> here, or choose it.</span><span class="touch-only">Pick the <b>.zip</b> from Files / Downloads.</span> No need to unzip.</div>
@@ -407,7 +408,7 @@ html:not(.touch) .touch-only{display:none!important}
   <div class="grid g2" style="margin-bottom:16px">
     <div class="card"><h3>Tarzın zamanla</h3><p class="note">Her dönemdeki yorumların yüzde kaçı o tarzda</p><div class="scrollx"><div id="c-sper"></div></div></div>
     <div>
-      <div class="card" style="margin-bottom:16px"><h3>Fotoğrafa mı, prompt'a mı?</h3><div id="c-target"></div><div id="targetnote" class="note"></div></div>
+      <div class="card tgt-only" style="margin-bottom:16px"><h3>Fotoğrafa mı, prompt'a mı?</h3><div id="c-target"></div><div id="targetnote" class="note"></div></div>
       <div class="card"><h3>Nüanslar</h3><p class="note">Bir yorum birden fazla etiket alabilir</p><div id="tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"></div></div>
     </div>
   </div>
@@ -420,8 +421,8 @@ html:not(.touch) .touch-only{display:none!important}
     <div class="grid g2">
       <div><h3 style="font-size:16px">Tarza göre</h3><div class="words" id="conv-s" style="margin-top:8px"></div></div>
       <div><h3 style="font-size:16px">Konuya göre</h3><div class="words" id="conv-k" style="margin-top:8px"></div></div>
-      <div><h3 style="font-size:16px">Hedefe göre</h3><div class="words" id="conv-g" style="margin-top:8px"></div>
-           <h3 style="font-size:16px;margin-top:16px">Nüansa göre</h3><div class="words" id="conv-t" style="margin-top:8px"></div></div>
+      <div><div class="tgt-only" style="margin-bottom:16px"><h3 style="font-size:16px">Hedefe göre</h3><div class="words" id="conv-g" style="margin-top:8px"></div></div>
+           <h3 style="font-size:16px">Nüansa göre</h3><div class="words" id="conv-t" style="margin-top:8px"></div></div>
       <div><h3 style="font-size:16px">Ne çıktı</h3><div id="convnote" class="note" style="font-size:14px;color:var(--ink-2)"></div></div>
     </div>
     <h3 style="font-size:16px;margin-top:20px">Eşleşmeler</h3>
@@ -431,7 +432,7 @@ html:not(.touch) .touch-only{display:none!important}
     <h3>Yorumlar</h3>
     <div class="tools" style="margin-top:10px">
       <input id="sq" placeholder="Yorumlarda ara…" autocomplete="off">
-      <select id="sfs"></select><select id="sft"></select><select id="sfg"></select><select id="sftag"></select>
+      <select id="sfs"></select><select id="sft"></select><select id="sfg" class="tgt-only"></select><select id="sftag"></select>
       <button id="sclear" class="chip" style="cursor:pointer">Filtreleri temizle</button>
     </div>
     <div class="note" id="scount" style="margin-bottom:8px"></div>
@@ -444,7 +445,7 @@ html:not(.touch) .touch-only{display:none!important}
   <p class="sub" id="statsub"></p>
   <div class="tiles" id="tiles"></div>
   <div class="card" style="margin-bottom:16px">
-    <h3>Where every profile went</h3><p class="note">Every profile you were shown, followed through to how long the chat lasted. Band width is proportional to the count; the thinnest bands are drawn at a minimum width so they stay visible.</p>
+    <h3>Swipeflow</h3>
     <div class="scrollx"><div id="c-sankey"></div></div>
   </div>
   <div class="card" style="margin-bottom:16px">
@@ -3415,8 +3416,7 @@ html:not(.touch) .touch-only{display:none!important}
     const hover = h.hover || (() => {});
 
     const head = document.createElement('div');
-    head.innerHTML = '<h2>Deep dive</h2><p class="sub">The analyses behind the talk: how you swipe, how you write, and what Hinge keeps. ' +
-      'Every number comes from your own export, and nothing here shows message text, names, places or addresses.</p>';
+    head.innerHTML = '<h2>Deep dive</h2>';
     root.appendChild(head);
 
     if (!D) { head.insertAdjacentHTML('beforeend', '<p class="note">No export loaded.</p>'); return; }
@@ -3432,12 +3432,14 @@ html:not(.touch) .touch-only{display:none!important}
       root.appendChild(t); root.appendChild(g);
       return g;
     }
-    // card(grid, title, lead, note) -> body element (card already attached)
-    function card(grid, title, lead, note) {
+    // card(grid, title, lead, info) -> body element (card already attached)
+    //   lead: optional one-line finding, only where the chart alone doesn't show it;  info: method / caveat, shown as a tooltip on the "i"
+    function card(grid, title, lead, info) {
       const c = document.createElement('div'); c.className = 'card';
-      c.innerHTML = '<h3>' + esc(title) + '</h3><p class="sub" style="font-size:16px;color:var(--ink);margin:0 0 12px">' + lead + '</p><div class="cbody"></div>' +
-        (note ? '<p class="note" style="margin:10px 0 0">' + note + '</p>' : '');
+      c.innerHTML = '<h3 style="margin-bottom:12px">' + esc(title) + (info ? ' <span class="xi" tabindex="0" style="display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid var(--line);border-radius:50%;font:500 11px var(--sans);color:var(--ink-3);cursor:help;vertical-align:3px;margin-left:4px">i</span>' : '') + '</h3>' +
+        (lead ? '<p class="sub" style="margin:0 0 12px">' + lead + '</p>' : '') + '<div class="cbody"></div>';
       grid.appendChild(c);
+      if (info) hover(c.querySelector('.xi'), info);
       return c.querySelector('.cbody');
     }
     function stub(grid, title, msg) {
@@ -3486,30 +3488,24 @@ html:not(.touch) .touch-only{display:none!important}
         const d = B.decision, kinds = [['Skip', d.skip], ['Plain like', d.plain], ['Like + comment', d.comment], ['Rose', d.rose]];
         if (d.skip.n < 5) return stub(gA, 'Decision time', 'Not enough timed swipes yet.');
         const med = (k) => (k.n >= 3 ? secs(k.median) : '–');
-        let lead = 'A skip takes you a median ' + secs(d.skip.median);
-        if (d.plain.n >= 3) lead += ', a plain like ' + secs(d.plain.median);
-        if (d.comment.n >= 3) lead += ', a like with a comment ' + secs(d.comment.median) + ' (' + r1(d.comment.median / d.skip.median) + '× a skip)';
-        const body = card(gA, 'Decision time', esc(lead) + '.',
-          'Seconds since your previous swipe in the same session (gap ≤ ' + B.sessions.gapMin + ' min). First swipes of a session and sub-second ones are dropped.');
+        const body = card(gA, 'Decision time', '',
+          'Median seconds since your previous swipe in the same session (gap ≤ ' + B.sessions.gapMin + ' min). First swipes of a session and sub-second gaps are dropped.');
         body.insertAdjacentHTML('beforeend', tiles(kinds.map(([n, k]) => [n, med(k), 'n = ' + fmt(k.n)])));
         const likes = [].concat(d.plain.values, d.comment.values, d.rose.values);
         if (likes.length >= 5) {
-          const edges = [0, 2, 4, 8, 16, 32, 64, 128, Infinity], labels = ['<2', '2–4', '4–8', '8–16', '16–32', '32–64', '64–128', '128+'];
+          const edges = [0, 2, 4, 8, 16, 32, 64, 128, Infinity], labels = ['<2 s', '2–4', '4–8', '8–16', '16–32', '32–64', '64–128', '128+ s'];
           const share = (vals) => labels.map((_, i) => vals.filter((v) => v >= edges[i] && v < edges[i + 1]).length / (vals.length || 1));
-          body.insertAdjacentHTML('beforeend', legend([['var(--muted-series)', 'Skips'], ['var(--s1)', 'Likes (all kinds)']]));
+          body.insertAdjacentHTML('beforeend', legend([['var(--muted-series)', 'Skips'], ['var(--s1)', 'Likes']]));
           dualHist(body, labels, share(d.skip.values), share(likes), 'var(--muted-series)', 'var(--s1)', 'Skips', 'Likes', 's');
         }
       });
 
       // (2) pickier within a session
-      safe(gA, 'Pickier as a session goes on?', () => {
+      safe(gA, 'Like rate by position in a session', () => {
         const bins = (B.fatigue || []).filter((b) => b.n >= 30);
-        if (bins.length < 2) return stub(gA, 'Pickier as a session goes on?', 'Not enough long sessions to compare.');
-        const a = bins[0], z = bins[bins.length - 1];
-        const verdict = z.hi < a.lo ? 'you do get pickier' : a.hi < z.lo ? 'you actually get less picky' : 'no clear change';
-        const body = card(gA, 'Pickier as a session goes on?',
-          'You like ' + pc(a.p, 1) + ' of profiles in swipes ' + esc(a.label) + ' of a session and ' + pc(z.p, 1) + ' at ' + esc(z.label) + ' — ' + verdict + '.',
-          'Like rate by position in a session (a session ends after a 10-minute pause). Bins with fewer than 30 swipes are left out.');
+        if (bins.length < 2) return stub(gA, 'Like rate by position in a session', 'Not enough long sessions.');
+        const body = card(gA, 'Like rate by position in a session', '',
+          'Session = swipes at most 10 minutes apart. Bins with n < 30 are left out; hover a bar for its 95% CI.');
         columnsOf(body, bins.map((b) => ({ label: b.label, v: Math.round(b.p * 1000) / 10, tip: '<b>Swipes ' + esc(b.label) + '</b><br>' + pc(b.p, 1) + ' liked (95% ' + pc(b.lo) + '–' + pc(b.hi) + ')<br>n = ' + fmt(b.n) })),
           { h: 200, yFmt: (v) => v + '%' });
       });
@@ -3518,11 +3514,9 @@ html:not(.touch) .touch-only{display:none!important}
       safe(gA, 'Hot hand', () => {
         const hh = B.hotHand;
         if (!hh) return stub(gA, 'Hot hand', 'Not enough back-to-back swipes.');
-        const sig = hh.p <= 0.05;
-        const lead = 'After a like you like the next profile ' + pc(hh.afterLike.p, 1) + ' of the time, after a skip ' + pc(hh.afterSkip.p, 1) + ' — ' +
-          (sig ? 'a real difference' : 'no real effect') + ' (' + pval(hh.p) + ').';
-        const body = card(gA, 'Hot hand', esc(lead),
-          'Permutation test: ' + fmt(hh.reps) + ' shuffles of ' + fmt(hh.pairs) + ' consecutive pairs within sessions.');
+        const body = card(gA, 'Hot hand', '',
+          'Like rate on the swipe right after a like vs right after a skip, within sessions. Permutation test, ' + fmt(hh.reps) + ' shuffles of ' + fmt(hh.pairs) + ' pairs.');
+        body.insertAdjacentHTML('beforeend', '<div style="margin-bottom:8px"><span class="chip">' + esc(pval(hh.p)) + '</span></div>');
         columnsOf(body, [
           { label: 'after a skip', v: Math.round(hh.afterSkip.p * 1000) / 10, color: 'var(--muted-series)', tip: '<b>After a skip</b><br>' + pc(hh.afterSkip.p, 1) + ' liked<br>n = ' + fmt(hh.afterSkip.n) },
           { label: 'after a like', v: Math.round(hh.afterLike.p * 1000) / 10, color: 'var(--s1)', tip: '<b>After a like</b><br>' + pc(hh.afterLike.p, 1) + ' liked<br>n = ' + fmt(hh.afterLike.n) }],
@@ -3530,23 +3524,22 @@ html:not(.touch) .touch-only{display:none!important}
       });
 
       // (4) daily limit and paying (money toggle)
-      safe(gA, 'The daily limit and paying', () => {
-        const ttl = 'The daily limit and paying';
+      safe(gA, 'Likes per day', () => {
+        const ttl = 'Likes per day';
         if (!privacy.money) return stub(gA, ttl, 'Hidden by your privacy settings (money).');
         const dly = B.daily, cap = dly && dly.cap, sub = dly && dly.subs;
         if (!dly || !dly.hist.length) return stub(gA, ttl, 'Not enough days with likes.');
-        let lead = cap ? 'Your likes per day top out at ' + cap.value + ' on ' + cap.days + ' days — the daily limit, most likely' : 'You have no clear daily like limit';
-        if (sub && sub.paid.days >= 3 && sub.free.days >= 3) lead += '; on subscribed days you like ' + r1(sub.paid.likesPerDay) + ' a day, on free days ' + r1(sub.free.likesPerDay);
-        const body = card(gA, ttl, esc(lead) + '.', 'Days with at least one like. A cap is a value reached on several days that is almost never exceeded' + (cap && cap.basis ? ' (found on ' + esc(cap.basis) + ')' : '') + '.');
+        const body = card(gA, ttl, '', cap ? 'Days with at least one like. Highlighted: a value reached on several days and almost never exceeded, most likely the free daily limit.' : '');
         if (sub && sub.paid.days >= 3 && sub.free.days >= 3) {
           body.insertAdjacentHTML('beforeend', tiles([
-            ['Paid days', fmt(sub.paid.days), r1(sub.paid.likesPerDay) + ' likes/day · rate ' + pc(sub.paid.rate.p, 1)],
-            ['Free days', fmt(sub.free.days), r1(sub.free.likesPerDay) + ' likes/day · rate ' + pc(sub.free.rate.p, 1)]]));
+            ['Subscribed', r1(sub.paid.likesPerDay) + ' likes/day', fmt(sub.paid.days) + ' days · like rate ' + pc(sub.paid.rate.p, 1)],
+            ['Free', r1(sub.free.likesPerDay) + ' likes/day', fmt(sub.free.days) + ' days · like rate ' + pc(sub.free.rate.p, 1)]]));
         }
         const byN = {}; dly.hist.forEach((x) => { byN[x.likes] = x.days; });
         const maxL = Math.max.apply(null, dly.hist.map((x) => x.likes)), data = [];
         for (let i = 1; i <= maxL; i++) data.push({ label: String(i), v: byN[i] || 0, color: cap && i === cap.value ? 'var(--s2)' : undefined,
           tip: '<b>' + i + ' likes in a day</b><br>' + fmt(byN[i] || 0) + ' days' });
+        if (cap) body.insertAdjacentHTML('beforeend', legend([['var(--s1)', 'Days'], ['var(--s2)', 'Likely daily limit']]));
         columnsOf(body, data, { h: 190, labelEvery: maxL > 20 ? 5 : maxL > 12 ? 2 : 1 });
       });
 
@@ -3555,16 +3548,15 @@ html:not(.touch) .touch-only{display:none!important}
         const sp = B.stopping && B.stopping.sims && B.stopping.sims[0];
         if (!sp || sp.N < 20) return stub(gA, 'The 37% rule', 'Too few profiles to illustrate it.');
         const fd = h.fdate || ((x) => x);
-        const body = card(gA, 'The 37% rule (for fun)',
-          'With your ' + fmt(sp.N) + ' profiles, the secretary-problem rule says: look at the first ' + fmt(sp.k) + ' (until ' + esc(fd(sp.cutoffDate)) + '), then take the first one better than all of those.',
-          'Illustration only: you never ranked these profiles, and dating is not a one-shot choice. Simulated ' + fmt(sp.trials) + ' random rankings.');
-        body.insertAdjacentHTML('beforeend', tiles([['Chance the rule finds the very best', pc(sp.successRule), 'close to 1/e ≈ 37%'], ['Picking at random', pcs(sp.successRandom), '1 in ' + fmt(sp.N)]]));
+        const body = card(gA, 'The 37% rule', '',
+          'Secretary problem: pass on the first N/e options, then take the first one better than all before it. Illustration only: you never ranked these profiles. Simulated ' + fmt(sp.trials) + ' random orders.');
+        body.insertAdjacentHTML('beforeend', tiles([['Rule finds the best', pc(sp.successRule), ''], ['Random pick', pcs(sp.successRandom), '1 in ' + fmt(sp.N)]]));
         const W = 560, s = svg(W, 52), x1 = 8 + (W - 16) * sp.k / sp.N;
         el('path', { d: 'M8,14h' + (x1 - 8) + 'v22h-' + (x1 - 8) + 'z', fill: 'var(--muted-series)' }, s);
         el('path', { d: 'M' + x1 + ',14h' + (W - 8 - x1) + 'v22h-' + (W - 8 - x1) + 'z', fill: 'var(--s1)' }, s);
-        txt(s, 8 + (x1 - 8) / 2, 30, 'look only', { 'text-anchor': 'middle', style: 'fill:#fff;font-size:12px' }).style.fill = '#0b0b0b';
-        txt(s, x1 + (W - 8 - x1) / 2, 30, 'then leap', { 'text-anchor': 'middle' }).style.fill = '#fff';
-        txt(s, 8, 48, 'first profile', {}); txt(s, W - 8, 48, 'last', { 'text-anchor': 'end' });
+        txt(s, 8 + (x1 - 8) / 2, 30, 'look: first ' + fmt(sp.k), { 'text-anchor': 'middle', style: 'fill:#fff;font-size:12px' }).style.fill = '#0b0b0b';
+        txt(s, x1 + (W - 8 - x1) / 2, 30, 'then take the first better one', { 'text-anchor': 'middle' }).style.fill = '#fff';
+        txt(s, x1, 48, fd(sp.cutoffDate), { 'text-anchor': 'middle' });
         body.appendChild(s);
       });
     }
@@ -3576,15 +3568,13 @@ html:not(.touch) .touch-only{display:none!important}
       stub(gB, 'Writing', 'There are too few chat messages in this export for these analyses.');
     } else {
       // (6) vs the paper
-      safe(gB, 'You vs the paper', () => {
+      safe(gB, 'You vs Zhang & Yasseri', () => {
         const rows = [{ label: 'You · words per message', v: T.medianWords, color: 'var(--s1)' }, { label: 'Paper · words per message', v: 8, color: 'var(--muted-series)' }];
-        let lead = 'Your median message is ' + T.medianWords + ' words, against 8 in the paper';
         if (T.medianPerChat != null && T.nChats >= 3) {
           rows.push({ label: 'You · messages per chat', v: T.medianPerChat, color: 'var(--s1)' }, { label: 'Paper · per person', v: 4.5, color: 'var(--muted-series)', tip: '<b>Paper</b><br>median 4 (women) to 5 (men) per conversation' });
-          lead += ', and you send a median ' + T.medianPerChat + ' messages per chat, against 4–5 per person';
         }
-        const body = card(gB, 'You vs the paper', esc(lead) + '.',
-          'Your export holds only the messages you sent, so only your side is compared (Zhang & Yasseri, ~2.1M conversations on another app).');
+        const body = card(gB, 'You vs Zhang & Yasseri', '',
+          'Medians. Zhang & Yasseri (2016): about 2.1M conversations on another dating app. Your export holds only the messages you sent, so only your side is compared.');
         const t = document.createElement('div'); t.style.width = '520px'; t.style.maxWidth = '100%'; body.appendChild(t); h.hbars(t, rows);
       });
 
@@ -3592,10 +3582,7 @@ html:not(.touch) .touch-only{display:none!important}
       safe(gB, 'Effort over a conversation', () => {
         const bp = ((T.decay && T.decay.byPos) || []).filter((b) => b.n >= 10);
         if (bp.length < 2) return stub(gB, 'Effort over a conversation', 'Not enough long chats.');
-        const a = bp[0], z = bp[bp.length - 1];
-        const body = card(gB, 'Effort over a conversation',
-          'Your messages average ' + r1(a.mean) + ' words at the ' + esc(a.label) + ' message and ' + r1(z.mean) + ' by the ' + esc(z.label) + '.',
-          'Mean words per message by its position in the chat. Positions with fewer than 10 messages are left out.');
+        const body = card(gB, 'Words per message, by position in the chat', '', '');
         columnsOf(body, bp.map((b) => ({ label: b.label, v: r1(b.mean), tip: '<b>' + esc(b.label) + ' message</b><br>' + r1(b.mean) + ' words on average<br>n = ' + fmt(b.n) })), { h: 190 });
       });
 
@@ -3605,11 +3592,8 @@ html:not(.touch) .touch-only{display:none!important}
         if (!dc) return;
         const sides = [['Like comments', dc.comments], ['Chats', dc.messages]].filter((s) => s[1] && s[1].need >= 10);
         if (!sides.length) return; // user writes (almost) no Turkish: skip
-        const lead = sides.length === 2
-          ? 'When a Turkish word needs ç, ğ, ı, ö, ş or ü, you leave it out ' + pc(sides[0][1].rate) + ' of the time in comments and ' + pc(sides[1][1].rate) + ' in chats.'
-          : 'When a Turkish word needs ç, ğ, ı, ö, ş or ü, you leave it out ' + pc(sides[0][1].rate) + ' of the time in ' + sides[0][0].toLowerCase() + '.';
-        const body = card(gB, 'Turkish letters dropped', esc(lead),
-          'Share of words that should carry a special letter but are typed in plain ASCII (cok, guzel). Dictionary-based, so approximate.');
+        const body = card(gB, 'Turkish letters dropped (ç ğ ı ö ş ü)', '',
+          'Share of words that need a special letter but are typed in plain ASCII (cok, guzel). Dictionary-based, so approximate.');
         columnsOf(body, sides.map((s) => ({ label: s[0], v: Math.round(s[1].rate * 100), color: s[0] === 'Chats' ? 'var(--s2)' : 'var(--s1)',
           tip: '<b>' + esc(s[0]) + '</b><br>' + fmt(s[1].dropped) + ' of ' + fmt(s[1].need) + ' words' })), { h: 170, yFmt: (v) => v + '%' });
       });
@@ -3619,29 +3603,21 @@ html:not(.touch) .touch-only{display:none!important}
         const L = T.last;
         if (!L || L.nDead < 5) return;
         const lastQ = L.lastQLike, rate = L.lastQLikeRate, base = L.overallQLikeRate;
-        const body = card(gB, 'Last words',
-          lead9(L, rate, base),
-          'Chats that went quiet for 14+ days; “question” = a question mark or a question word. You only see your own side of the ending.');
+        const body = card(gB, 'Ending on a question', '',
+          'Share of your messages that are questions (a question mark or a question word): the last message of chats quiet for 14+ days (n = ' + fmt(L.nDead) + ') vs all your messages.');
         columnsOf(body, [
           { label: 'last message of a chat', v: Math.round(rate * 1000) / 10, color: 'var(--s2)', tip: '<b>Last message you sent</b><br>' + fmt(lastQ) + ' of ' + fmt(L.nDead) + ' were questions' },
           { label: 'any message', v: Math.round(base * 1000) / 10, color: 'var(--muted-series)', tip: '<b>All your messages</b><br>' + pc(base, 1) + ' are questions' }],
           { h: 170, yFmt: (v) => v + '%' });
       });
-      function lead9(L, rate, base) {
-        return esc('Of ' + L.nDead + ' chats that went quiet, ' + pc(rate) + ' ended on a question from you — against ' + pc(base) + ' of all your messages being questions.');
-      }
-
       // (10) moving off the app
       safe(gB, 'Moving off the app', () => {
         const hd = T.handoff;
         if (!hd || !T.nChats) return;
         if (!hd.nChats) return stub(gB, 'Moving off the app', 'No chat in this export moves to Instagram or a phone number.');
-        const kinds = Object.entries(hd.kinds || {}).map(([k, n]) => n + ' ' + k).join(', ');
-        const body = card(gB, 'Moving off the app',
-          fmt(hd.nChats) + ' of ' + fmt(T.nChats) + ' chats (' + pc(hd.share) + ') move to ' + esc(kinds.replace(/\d+ /g, '').replace(/, /g, ' / ') || 'another app') +
-          ', typically at your ' + ordinal(Math.round(hd.medianPos)) + ' message' + (hd.lastShare >= 0.5 ? ', mostly at the very end' : '') + '.',
-          'Detected by pattern (handle or number shared), never shown. The paper: phone numbers in 19% of mutual chats, around message 22–27.');
-        body.insertAdjacentHTML('beforeend', tiles([['Chats with a hand-off', fmt(hd.nChats), pc(hd.share) + ' of all chats'], ['Median position', ordinal(Math.round(hd.medianPos)), 'message of the chat'], ['In the last 2 messages', pc(hd.lastShare), 'of hand-offs']]));
+        const body = card(gB, 'Moving off the app', '',
+          'A handle or phone number shared in the chat, detected by pattern. Zhang & Yasseri: numbers exchanged in 19% of mutual chats, around message 22–27.');
+        body.insertAdjacentHTML('beforeend', tiles([['Chats', fmt(hd.nChats), pc(hd.share) + ' of ' + fmt(T.nChats)], ['Median position', ordinal(Math.round(hd.medianPos)), 'of your messages'], ['In the last 2 messages', pc(hd.lastShare), '']]));
         const W = 560, s = svg(W, 64), L0 = 16, R0 = W - 16;
         el('line', { x1: L0, x2: R0, y1: 28, y2: 28, stroke: 'var(--line)', 'stroke-width': 2 }, s);
         hd.items.forEach((it, i) => {
@@ -3659,18 +3635,16 @@ html:not(.touch) .touch-only{display:none!important}
         const part = (k) => (V[k] && V[k].n ? V[k] : null);
         const ts = [['Style', 'style'], ['Topic', 'topic'], ['Language', 'lang']].filter((x) => part(x[1]));
         const sty = part('style');
-        const body = card(gB, 'Machine vs hand labels',
-          sty ? 'On the ' + fmt(V.n) + ' comments you labelled by hand, the automatic rules agree on style ' + pc(sty.acc) + ' of the time (κ = ' + (sty.kappa == null ? '–' : sty.kappa.toFixed(2)) + ').'
-              : 'The automatic labels were compared with your ' + fmt(V.n) + ' hand labels.',
-          'κ is agreement beyond chance; “baseline” is the score of always guessing the most common hand label. Rows = your label, columns = the machine’s.');
-        body.insertAdjacentHTML('beforeend', tiles(ts.map(([name, k]) => [name + ' agreement', pc(V[k].acc), 'κ ' + (V[k].kappa == null ? '–' : V[k].kappa.toFixed(2)) + ' · baseline ' + pc(V[k].baseline && V[k].baseline.acc)])));
+        const body = card(gB, 'Machine vs hand labels', '',
+          'Rule-based classifier against your ' + fmt(V.n) + ' hand labels. Baseline = always guessing the most common hand label. Matrix: rows = your label, columns = the machine’s.');
+        body.insertAdjacentHTML('beforeend', tiles(ts.map(([name, k]) => [name, pc(V[k].acc), 'κ ' + (V[k].kappa == null ? '–' : V[k].kappa.toFixed(2)) + ' · baseline ' + pc(V[k].baseline && V[k].baseline.acc)])));
         if (sty && sty.matrix) {
           const keys = sty.keys.filter((k, i) => sty.matrix[i].some((x) => x > 0) || sty.matrix.some((r) => r[i] > 0));
           const idx = keys.map((k) => sty.keys.indexOf(k)), short = (HA.nlp && HA.nlp.STYLE_SHORT) || {};
           const wrap = document.createElement('div'); wrap.className = 'scrollx'; body.appendChild(wrap);
           h.heatTable(wrap, keys.map((k) => short[k] || k), keys.map((k) => short[k] || k),
             (i, j) => ({ v: sty.matrix[idx[i]][idx[j]], n: sty.matrix[idx[i]][idx[j]], tip: '<b>You: ' + esc(short[keys[i]] || keys[i]) + '</b><br>machine: ' + esc(short[keys[j]] || keys[j]) + '<br>' + sty.matrix[idx[i]][idx[j]] + ' comments' }),
-            { cw: 48, ch: 26, lw: 100 });
+            { cw: 48, ch: 26, lw: 124 });
         }
       });
     }
@@ -3683,23 +3657,18 @@ html:not(.touch) .touch-only{display:none!important}
     safe(gC, 'Rows per table', () => {
       const entries = Object.entries(D.counts || {}).filter((e) => e[1] > 0).sort((a, b) => b[1] - a[1]);
       if (!entries.length) return;
-      const total = entries.reduce((s, e) => s + e[1], 0), top = entries[0];
-      const body = card(gC, 'Rows per table',
-        'Your export holds ' + fmt(total) + ' rows in ' + entries.length + ' tables, and ' + pc(top[1] / total) + ' of them are ' + esc(nice(top[0])) + '.',
-        entries.length > 12 ? 'Twelve biggest of ' + entries.length + ' non-empty tables.' : '');
+      const total = entries.reduce((s, e) => s + e[1], 0);
+      const body = card(gC, 'Rows in your export · ' + fmt(total), '', '');
       const t = document.createElement('div'); t.style.width = '520px'; t.style.maxWidth = '100%'; body.appendChild(t);
-      h.hbars(t, entries.slice(0, 12).map((e) => ({ label: nice(e[0]), v: e[1] })), { color: 'var(--s3)', total });
+      h.hbars(t, entries.slice(0, 12).map((e) => ({ label: nice(e[0]), v: e[1] })), { color: 'var(--s3)' });
     });
 
     // (13) app activity
     safe(gC, 'App activity', () => {
       if (!X.requests && !X.snapshots && !X.paywall) return;
-      const lead = X.requests
-        ? 'Hinge logged ' + fmt(X.requests) + ' requests from your phone over ' + fmt(X.days) + ' days' + (X.noSwipeDays ? ', and on ' + fmt(X.noSwipeDays) + ' of them you opened the app without swiping once' : '') + '.'
-        : 'The export has no network log, but it keeps ' + fmt(X.snapshots) + ' snapshots of your profile.';
-      const body = card(gC, 'App activity', esc(lead), 'Only counts are shown; the addresses themselves are never displayed.');
+      const body = card(gC, 'App activity log', '', '');
       const rows = [];
-      if (X.requests) rows.push(['Requests', fmt(X.requests)], ['Days active', fmt(X.days)], ['Opened, no swipe', fmt(X.noSwipeDays), 'days'], ['Distinct IPs', fmt(X.ips)], ['IP switches', fmt(X.ipSwitches), 'between requests']);
+      if (X.requests) rows.push(['Requests', fmt(X.requests)], ['Days active', fmt(X.days)], ['Active, no swipe', fmt(X.noSwipeDays), 'days'], ['Distinct IPs', fmt(X.ips)], ['IP switches', fmt(X.ipSwitches)]);
       rows.push(['Paywall actions', fmt(X.paywall)], ['Profile snapshots', fmt(X.snapshots)]);
       body.insertAdjacentHTML('beforeend', tiles(rows));
     });
@@ -3717,20 +3686,17 @@ html:not(.touch) .touch-only{display:none!important}
         ? 'The disclosure lists nothing for ' + what + ', yet the export contains ' + facts.join(' and ') + '.'
         : 'Hinge’s own disclosure declares ' + ds.processed.length + ' of ' + tot + ' data categories as processed and ' + ds.empty.length + ' as empty.';
       const body = card(gC, 'The disclosure gap', esc(lead),
-        'Compares the CCPA report with the data export. The two documents may use the categories differently, so read it as a question, not a verdict.');
-      body.insertAdjacentHTML('beforeend', tiles([['Declared as processed', String(ds.processed.length), 'of ' + tot + ' categories'], ['Declared empty', String(ds.empty.length), 'of ' + tot + ' categories']]));
+        'The CCPA report in the export against the export itself. The two may define the categories differently: a question, not a verdict.');
+      body.insertAdjacentHTML('beforeend', tiles([['Declared processed', String(ds.processed.length), 'of ' + tot + ' categories'], ['Declared empty', String(ds.empty.length), '']]));
       if (ds.empty.length) body.insertAdjacentHTML('beforeend', '<div style="display:flex;flex-wrap:wrap;gap:6px">' + ds.empty.map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>');
     });
 
     // (15) what's missing
     safe(gC, 'What the export leaves out', () => {
-      const n = (D.swipes || []).length;
-      const body = card(gC, 'What the export leaves out',
-        'Hinge sees the whole graph; you get one side of it' + (n ? ' — your ' + fmt(n) + ' swipes and nothing about who swiped on you' : '') + '.',
-        'Bruch & Newman (2018) rank people by who contacts whom, which needs everyone’s side. A desirability score cannot be rebuilt from this export.');
-      const items = [['Likes you received', 'not in the export'], ['Your match list', 'only chats you wrote in'], ['Their messages', 'only your sent side'], ['A desirability score', 'Hinge keeps it internal']];
-      body.insertAdjacentHTML('beforeend', '<div class="tiles" style="margin-bottom:0">' + items.map((i) =>
-        '<div class="tile"><div class="l">' + esc(i[0]) + '</div><div class="d" style="font-size:13px;margin-top:4px">' + esc(i[1]) + '</div></div>').join('') + '</div>');
+      const body = card(gC, 'Not in the export', '',
+        'Bruch & Newman (2018) rank desirability from who contacts whom, which needs both sides of every exchange. It cannot be rebuilt from one person’s export.');
+      body.insertAdjacentHTML('beforeend', '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+        ['Likes you received', 'Your match list', 'Their messages', 'Any desirability score'].map((x) => '<span class="chip">' + esc(x) + '</span>').join('') + '</div>');
     });
   }
 
@@ -4368,10 +4334,12 @@ function heatTable(target, rows, cols, cell, {cw = 70, ch = 30, lw = 170, pct = 
 function renderStyles(){
   const C = H.comments, N = C.length;
   PERIODS = H.periods || [];
-  $("#stylesub").innerHTML = (hand()
-    ? `${fmt(N)} like yorumu ve gül notunun hepsini tek tek okuyup elle sınıfladım: `
-    : `${fmt(N)} like yorumu ve gül notu, kural tabanlı otomatik bir sınıflandırmayla etiketlendi (elle değil, bu yüzden hatalar olabilir): `) +
+  const autoL = !hand();   // automatic labels: no intro text, and no photo-vs-prompt guess (it is mostly wrong)
+  $("#v-styles").classList.toggle("auto", autoL);
+  $("#stylesub").hidden = autoL;
+  $("#stylesub").innerHTML = autoL ? "" : `${fmt(N)} like yorumu ve gül notunun hepsini tek tek okuyup elle sınıfladım: ` +
     `<b>tarz</b> (nasıl yazdın), <b>konu</b> (ne hakkında), <b>hedef</b> (fotoğrafa mı prompt'a mı) ve kültürel nüans etiketleri. Export karşı profili göstermediği için hedef, yorumun ifadesinden tahmin. Bir çubuğa, hücreye ya da etikete tıklayınca alttaki liste filtrelenir.`;
+  if (autoL) SF.g = "";
   if (!N){
     $("#sttiles").innerHTML = `<p class="note">Bu export'ta yorumlu like yok.</p>`;
     ["#c-style","#c-topic","#c-stx","#c-sper","#c-target","#tags","#reps","#convtiles","#conv-s","#conv-k","#conv-g","#conv-t","#convnote","#convlist","#scmts"].forEach(s => $(s).innerHTML = "");
@@ -4387,10 +4355,10 @@ function renderStyles(){
   $("#sttiles").innerHTML = [
     ["En sık tarz", sty(topS[0]), `${Math.round(100 * topS[1] / N)}% · ${topS[1]} yorum`],
     ["En sık konu", top_(topK[0][0]).split(" &")[0], topK.length > 2 ? `sonra ${short(topK[1][0])} (${topK[1][1]}), ${short(topK[2][0])} (${topK[2][1]})` : ""],
-    ["Fotoğrafa yazılan", Math.round(100 * (cg.P || 0) / N) + "%", `${cg.P || 0} yorum; gerisi prompt'lara`],
+    autoL ? null : ["Fotoğrafa yazılan", Math.round(100 * (cg.P || 0) / N) + "%", `${cg.P || 0} yorum; gerisi prompt'lara`],
     ["Tekrar kullanılan", repN, `${H.repeats.length} farklı cümle/fikir`],
     ["Date teklifi", cs.D || 0, `${Math.round(100 * (cs.D || 0) / N)}%${dTop ? " · çoğu " + short(dTop[0]) : ""}`],
-  ].map(([l, v, d]) => `<div class="tile"><div class="l">${l}</div><div class="v" style="font-size:22px">${esc(v)}</div><div class="d">${esc(d)}</div></div>`).join("");
+  ].filter(Boolean).map(([l, v, d]) => `<div class="tile"><div class="l">${l}</div><div class="v" style="font-size:22px">${esc(v)}</div><div class="d">${esc(d)}</div></div>`).join("");
 
   const click = (k, v) => () => { Object.assign(SF, {s:"", k:"", g:"", tag:""}, {[k]: v}); syncSel(); drawList(true); };
   const ex = (key, code) => { const e = C.filter(c => c[key] === code); return e.slice(-2).map(c => `“${esc(c.c.slice(0, 60))}”`).join("<br>"); };
@@ -4462,10 +4430,10 @@ function renderConv(){
   const repHit = H.repeats.filter(r => r.idx.some(i => hit(C[i]))).slice(0, 3).map(r => r.name);
   $("#convtiles").innerHTML = [
     ["Sohbete dönen yorum", H1.length, `${C.length} yorumdan · genel oran %${(100 * base).toFixed(1)}`],
-    ["Prompt'a yazılanlar", ratio(c => c.g === "T"), `${C.filter(c => c.g === "T" && hit(c)).length} / ${C.filter(c => c.g === "T").length}`],
-    ["Fotoğrafa yazılanlar", ratio(c => c.g === "P"), `${C.filter(c => c.g === "P" && hit(c)).length} / ${C.filter(c => c.g === "P").length}`],
+    !hand() ? null : ["Prompt'a yazılanlar", ratio(c => c.g === "T"), `${C.filter(c => c.g === "T" && hit(c)).length} / ${C.filter(c => c.g === "T").length}`],
+    !hand() ? null : ["Fotoğrafa yazılanlar", ratio(c => c.g === "P"), `${C.filter(c => c.g === "P" && hit(c)).length} / ${C.filter(c => c.g === "P").length}`],
     ["Tekrar kullanılan cümleler", ratio(c => c.rep), `${C.filter(c => c.rep && hit(c)).length} / ${C.filter(c => c.rep).length}${repHit.length ? " (" + esc(repHit.join(", ")) + ")" : ""}`],
-  ].map(([l, v, d]) => `<div class="tile"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
+  ].filter(Boolean).map(([l, v, d]) => `<div class="tile"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
   const rows = (target, groups) => {
     const max = Math.max(...groups.map(g => g.n ? g.h / g.n : 0), base * 2, 1e-9);
     groups.sort((a, b) => (b.h / b.n) - (a.h / a.n) || b.n - a.n);
@@ -4507,7 +4475,7 @@ function renderConv(){
       out.push(`<p>${zs.length ? `<b>${esc(list(zs.map((g, i) => i ? g.label.toLowerCase() : g.label)))} hiç dönmemiş</b> (${zs.map(g => "0/" + g.n).join(" ve ")}). ` : ""}${zt.length ? `${esc(list(zt.map(x => x.t)))} etiketli yorumlar${zs.length ? " da öyle" : " hiç sohbete dönmemiş"}. ` : ""}${zk ? `${esc(zk.label)} konulu ${zk.n} yorumun hiçbiri sohbete dönmemiş.` : ""}</p>`);
     }
     const nT = C.filter(c => c.g === "T").length, nP = C.filter(c => c.g === "P").length;
-    if (nT >= 5 && nP >= 5){
+    if (hand() && nT >= 5 && nP >= 5){
       const rT = rate(c => c.g === "T"), rP = rate(c => c.g === "P");
       const a = C.filter(c => c.g === "T"), b = C.filter(c => c.g === "P");
       const p = fisher(a.filter(hit).length, a.length - a.filter(hit).length, b.filter(hit).length, b.length - b.filter(hit).length);
@@ -4520,7 +4488,7 @@ function renderConv(){
   if (!priv().matches){ $("#convlist").innerHTML = stub("The list of matched chats is", "matches"); return; }
   $("#convlist").innerHTML = C.filter(c => c.chat && MM[c.chat]).sort((a, b) => b.t.localeCompare(a.t)).map(c => { const m = MM[c.chat];
     return `<div class="cm ${c.kind === "rose" ? "rose" : ""}" style="${hit(c) ? "" : "opacity:.45"}"><div class="x">${esc(c.c)}</div>
-      <div class="m"><span>${c.kind === "rose" ? "🌹" : "♡"} ${fdate(c.d)}</span><span class="chip" style="padding:0 8px">${sty(c.s)}</span><span class="chip" style="padding:0 8px">${top_(c.k)}</span><span class="chip" style="padding:0 8px">${tgt(c.g)}</span><span class="chip" style="padding:0 8px;${c.conf === "kesin" ? "border-color:var(--s3)" : ""}">${esc(c.conf || "")}</span></div>
+      <div class="m"><span>${c.kind === "rose" ? "🌹" : "♡"} ${fdate(c.d)}</span><span class="chip" style="padding:0 8px">${sty(c.s)}</span><span class="chip" style="padding:0 8px">${top_(c.k)}</span><span class="chip tgt-only" style="padding:0 8px">${tgt(c.g)}</span><span class="chip" style="padding:0 8px;${c.conf === "kesin" ? "border-color:var(--s3)" : ""}">${esc(c.conf || "")}</span></div>
       <div class="m" style="margin-top:6px">→ <button class="chip openm" data-id="${esc(m.id)}" style="cursor:pointer">Match ${m.n} · ${m.msgs.length} mesaj</button><span>${esc(m.opener?.why || "")}</span></div>
       <div class="m" style="margin-top:4px;font-style:italic">“${esc((m.msgs[0].x || "🎤").slice(0, 90))}”</div></div>`; }).join("") || `<p class="note">Sohbete bağlanan yorum yok.</p>`;
   $("#convlist").onclick = e => { const b = e.target.closest(".openm"); if (b){ show("chats"); openMatch(b.dataset.id, true); } };
@@ -4531,7 +4499,7 @@ function drawList(scroll){
   const C = H.comments.filter(c => (!SF.s || c.s === SF.s) && (!SF.k || c.k === SF.k) && (!SF.g || c.g === SF.g) && (!SF.tag || (SF.tag === "__chat" ? c.chat : (c.tags || []).includes(SF.tag))) && (!SF.q || c.c.toLowerCase().includes(SF.q)));
   $("#scount").textContent = `${C.length} / ${H.comments.length} yorum`;
   $("#scmts").innerHTML = C.slice().reverse().map(c => `<div class="cm ${c.kind === "rose" ? "rose" : ""}"><div class="x">${esc(c.c)}</div>
-    <div class="m"><span>${c.kind === "rose" ? "🌹" : "♡"} ${fdate(c.d)}</span><span class="chip" style="padding:0 8px">${sty(c.s)}</span><span class="chip" style="padding:0 8px">${top_(c.k)}</span><span class="chip" style="padding:0 8px">${tgt(c.g)}</span>${(c.tags || []).map(t => `<span class="chip" style="padding:0 8px">${esc(t)}</span>`).join("")}<span>${esc(c.lang)}</span>${c.rep ? `<span>tekrar ×${c.rep}</span>` : ""}${c.chat ? `<b>→ ${mo ? "Match " + c.chat : "sohbet"} (${esc(c.conf || "")})</b>` : ""}</div></div>`).join("") || `<p class="note">Bu filtreyle yorum yok.</p>`;
+    <div class="m"><span>${c.kind === "rose" ? "🌹" : "♡"} ${fdate(c.d)}</span><span class="chip" style="padding:0 8px">${sty(c.s)}</span><span class="chip" style="padding:0 8px">${top_(c.k)}</span><span class="chip tgt-only" style="padding:0 8px">${tgt(c.g)}</span>${(c.tags || []).map(t => `<span class="chip" style="padding:0 8px">${esc(t)}</span>`).join("")}<span>${esc(c.lang)}</span>${c.rep ? `<span>tekrar ×${c.rep}</span>` : ""}${c.chat ? `<b>→ ${mo ? "Match " + c.chat : "sohbet"} (${esc(c.conf || "")})</b>` : ""}</div></div>`).join("") || `<p class="note">Bu filtreyle yorum yok.</p>`;
   if (scroll) $("#scmts").closest(".card").scrollIntoView({behavior: "smooth", block: "start"});
 }
 
@@ -4547,8 +4515,8 @@ function renderStats(){
   $("#statsub").textContent = `Account created ${fdate(H.signup)}. Swipe history starts ${fdate(first)}; everything before that wasn't in the export.`;
   const LS = L.length + S.length;
   $("#tiles").innerHTML = [
-    ["Profiles seen", fmt(LS + H.roses.length), "likes, roses + skips"],
-    ["Like rate", LS ? (100 * L.length / LS).toFixed(1) + "%" : "–", L.length ? `1 like per ${(LS / L.length).toFixed(1)} profiles` : ""],
+    ["Total swipes", fmt(LS + H.roses.length), "likes, roses + skips"],
+    ["Like rate", LS ? (100 * L.length / LS).toFixed(1) + "%" : "–", L.length ? `1 like per ${(LS / L.length).toFixed(1)} swipes` : ""],
     ["Conversations", M.length, L.length ? `${(100 * M.length / L.length).toFixed(1)} per 100 likes` : ""],
     ["Messages sent", fmt(allMsgs.length), `${M.reduce((a, m) => a + m.msgs.filter(x => x.a).length, 0)} voice notes`],
     ["Unmatched / blocked", H.blocks.length, "by you"],
@@ -4558,7 +4526,7 @@ function renderStats(){
   if (LS + H.roses.length) { const R = H.roses.length, short = M.filter(m => m.msgs.length < 10).length, mid = M.filter(m => m.msgs.length >= 10 && m.msgs.length < 50).length, long = M.length - short - mid;
     const withC = L.filter(l => (l.c || "").trim()).length;
     const nodes = [
-      {id: "seen", col: 0, label: "Profiles seen", color: "var(--ink-3)"},
+      {id: "seen", col: 0, label: "Total swipes", color: "var(--ink-3)"},
       {id: "skip", col: 1, label: "Skipped", color: "var(--muted-series)"},
       {id: "likec", col: 1, label: "Liked with a comment", color: "var(--s1)"},
       {id: "like", col: 1, label: "Liked, no comment", color: "var(--q2)"},
@@ -4569,14 +4537,15 @@ function renderStats(){
       {id: "mid", col: 3, label: "Got going (10–49)", color: "var(--s1)"},
       {id: "long", col: 3, label: "Long chat (50+)", color: "var(--q5)"},
     ];
-    // export can't link a chat to the like that started it, so conversations are split across like types proportionally
-    const likeAll = L.length + R, conv = Math.min(M.length, likeAll);
+    // export can't link a chat to the like that started it, so conversations are split across the two like types proportionally.
+    // Roses get no outgoing band at all: nothing in the export says what happened to them, so the node ends in a "?".
+    const likeAll = L.length, conv = Math.min(M.length, likeAll);
     const share = v => likeAll ? conv * v / likeAll : 0;
     const links = [
       ["seen", "skip", S.length], ["seen", "likec", withC], ["seen", "like", L.length - withC], ["seen", "rose", R],
       ["skip", "none", S.length],
-      ["likec", "none", withC - share(withC)], ["like", "none", L.length - withC - share(L.length - withC)], ["rose", "none", R - share(R)],
-      ["likec", "conv", share(withC)], ["like", "conv", share(L.length - withC)], ["rose", "conv", share(R)],
+      ["likec", "none", withC - share(withC)], ["like", "none", L.length - withC - share(L.length - withC)],
+      ["likec", "conv", share(withC)], ["like", "conv", share(L.length - withC)],
       ["conv", "short", short], ["conv", "mid", mid], ["conv", "long", long],
     ].map(([a, b, v]) => ({a, b, v}));
     const N = Object.fromEntries(nodes.map(n => [n.id, Object.assign(n, {inV: 0, outV: 0, inO: 0, outO: 0})]));
@@ -4602,10 +4571,17 @@ function renderStats(){
     });
     nodes.forEach(n => {
       const r = el("rect", {x: n.x, y: n.y, width: nw, height: n.h, rx: 2, fill: n.color}, s);
-      hover(r, `<b>${n.label}</b><br>${fmt(Math.round(n.v))} · ${pct(n.v, N.seen.v)} of all profiles seen`);
+      hover(r, `<b>${n.label}</b><br>${fmt(Math.round(n.v))} · ${pct(n.v, N.seen.v)} of all swipes`);
       const tx = n.x + nw + 8, ty = n.y + n.h / 2;
       txt(s, tx, ty - 2, n.label, {style: "font-size:13px;fill:var(--ink);font-weight:500"});
       txt(s, tx, ty + 13, `${fmt(Math.round(n.v))} · ${pct(n.v, N.seen.v)}`, {style: "font-size:12px"});
+      if (n.id === "rose" && n.v > 0){   // unknown outcome: a dotted stub ending in "?"
+        const qx0 = tx + 74, qx1 = qx0 + 46;
+        el("line", {x1: qx0, x2: qx1, y1: ty, y2: ty, stroke: n.color, "stroke-width": 2, "stroke-dasharray": "2 5", "stroke-linecap": "round", opacity: .8}, s);
+        const q = txt(s, qx1 + 8, ty + 6, "?", {style: "font-size:18px;font-weight:600;fill:var(--ink-2)"});
+        const qh = el("rect", {x: qx0 - 4, y: ty - 14, width: qx1 - qx0 + 30, height: 28, fill: "transparent"}, s);
+        hover(qh, "<b>Rose → ?</b><br>The export doesn't say what happened to roses");
+      }
     });
     $("#c-sankey").appendChild(s); } else empty($("#c-sankey"));
 

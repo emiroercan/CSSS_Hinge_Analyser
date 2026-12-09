@@ -296,6 +296,7 @@ html:not(.touch) .touch-only{display:none!important}
   #landing h1{font-size:36px}
 }
 @media (max-width:400px){.brand{font-size:17px}}
+#v-styles.auto .tgt-only{display:none!important}
 </style>
 </head>
 <body>
@@ -320,7 +321,7 @@ html:not(.touch) .touch-only{display:none!important}
 
 <section id="landing">
   <h1>CSSS Hinge Analyser</h1>
-  <p class="lede">Open your own Hinge data export and see it the way the app never shows it: every version of your profile, your chats, every like you sent, and where every profile went.</p>
+  <p class="lede">Open your own Hinge data export and see it the way the app never shows it: every version of your profile, your chats, every like you sent, and your swipeflow.</p>
   <div class="drop" id="drop">
     <div class="dt">Your Hinge export</div>
     <div class="ds"><span class="desktop-only">Drop the <b>.zip</b> here, or choose it.</span><span class="touch-only">Pick the <b>.zip</b> from Files / Downloads.</span> No need to unzip.</div>
@@ -407,7 +408,7 @@ html:not(.touch) .touch-only{display:none!important}
   <div class="grid g2" style="margin-bottom:16px">
     <div class="card"><h3>Tarzın zamanla</h3><p class="note">Her dönemdeki yorumların yüzde kaçı o tarzda</p><div class="scrollx"><div id="c-sper"></div></div></div>
     <div>
-      <div class="card" style="margin-bottom:16px"><h3>Fotoğrafa mı, prompt'a mı?</h3><div id="c-target"></div><div id="targetnote" class="note"></div></div>
+      <div class="card tgt-only" style="margin-bottom:16px"><h3>Fotoğrafa mı, prompt'a mı?</h3><div id="c-target"></div><div id="targetnote" class="note"></div></div>
       <div class="card"><h3>Nüanslar</h3><p class="note">Bir yorum birden fazla etiket alabilir</p><div id="tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"></div></div>
     </div>
   </div>
@@ -420,8 +421,8 @@ html:not(.touch) .touch-only{display:none!important}
     <div class="grid g2">
       <div><h3 style="font-size:16px">Tarza göre</h3><div class="words" id="conv-s" style="margin-top:8px"></div></div>
       <div><h3 style="font-size:16px">Konuya göre</h3><div class="words" id="conv-k" style="margin-top:8px"></div></div>
-      <div><h3 style="font-size:16px">Hedefe göre</h3><div class="words" id="conv-g" style="margin-top:8px"></div>
-           <h3 style="font-size:16px;margin-top:16px">Nüansa göre</h3><div class="words" id="conv-t" style="margin-top:8px"></div></div>
+      <div><div class="tgt-only" style="margin-bottom:16px"><h3 style="font-size:16px">Hedefe göre</h3><div class="words" id="conv-g" style="margin-top:8px"></div></div>
+           <h3 style="font-size:16px">Nüansa göre</h3><div class="words" id="conv-t" style="margin-top:8px"></div></div>
       <div><h3 style="font-size:16px">Ne çıktı</h3><div id="convnote" class="note" style="font-size:14px;color:var(--ink-2)"></div></div>
     </div>
     <h3 style="font-size:16px;margin-top:20px">Eşleşmeler</h3>
@@ -431,7 +432,7 @@ html:not(.touch) .touch-only{display:none!important}
     <h3>Yorumlar</h3>
     <div class="tools" style="margin-top:10px">
       <input id="sq" placeholder="Yorumlarda ara…" autocomplete="off">
-      <select id="sfs"></select><select id="sft"></select><select id="sfg"></select><select id="sftag"></select>
+      <select id="sfs"></select><select id="sft"></select><select id="sfg" class="tgt-only"></select><select id="sftag"></select>
       <button id="sclear" class="chip" style="cursor:pointer">Filtreleri temizle</button>
     </div>
     <div class="note" id="scount" style="margin-bottom:8px"></div>
@@ -444,7 +445,7 @@ html:not(.touch) .touch-only{display:none!important}
   <p class="sub" id="statsub"></p>
   <div class="tiles" id="tiles"></div>
   <div class="card" style="margin-bottom:16px">
-    <h3>Where every profile went</h3><p class="note">Every profile you were shown, followed through to how long the chat lasted. Band width is proportional to the count; the thinnest bands are drawn at a minimum width so they stay visible.</p>
+    <h3>Swipeflow</h3>
     <div class="scrollx"><div id="c-sankey"></div></div>
   </div>
   <div class="card" style="margin-bottom:16px">

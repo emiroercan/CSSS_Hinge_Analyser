@@ -487,10 +487,12 @@ function heatTable(target, rows, cols, cell, {cw = 70, ch = 30, lw = 170, pct = 
 function renderStyles(){
   const C = H.comments, N = C.length;
   PERIODS = H.periods || [];
-  $("#stylesub").innerHTML = (hand()
-    ? `${fmt(N)} like yorumu ve gül notunun hepsini tek tek okuyup elle sınıfladım: `
-    : `${fmt(N)} like yorumu ve gül notu, kural tabanlı otomatik bir sınıflandırmayla etiketlendi (elle değil, bu yüzden hatalar olabilir): `) +
+  const autoL = !hand();   // automatic labels: no intro text, and no photo-vs-prompt guess (it is mostly wrong)
+  $("#v-styles").classList.toggle("auto", autoL);
+  $("#stylesub").hidden = autoL;
+  $("#stylesub").innerHTML = autoL ? "" : `${fmt(N)} like yorumu ve gül notunun hepsini tek tek okuyup elle sınıfladım: ` +
     `<b>tarz</b> (nasıl yazdın), <b>konu</b> (ne hakkında), <b>hedef</b> (fotoğrafa mı prompt'a mı) ve kültürel nüans etiketleri. Export karşı profili göstermediği için hedef, yorumun ifadesinden tahmin. Bir çubuğa, hücreye ya da etikete tıklayınca alttaki liste filtrelenir.`;
+  if (autoL) SF.g = "";
   if (!N){
     $("#sttiles").innerHTML = `<p class="note">Bu export'ta yorumlu like yok.</p>`;
     ["#c-style","#c-topic","#c-stx","#c-sper","#c-target","#tags","#reps","#convtiles","#conv-s","#conv-k","#conv-g","#conv-t","#convnote","#convlist","#scmts"].forEach(s => $(s).innerHTML = "");
@@ -506,10 +508,10 @@ function renderStyles(){
   $("#sttiles").innerHTML = [
     ["En sık tarz", sty(topS[0]), `${Math.round(100 * topS[1] / N)}% · ${topS[1]} yorum`],
     ["En sık konu", top_(topK[0][0]).split(" &")[0], topK.length > 2 ? `sonra ${short(topK[1][0])} (${topK[1][1]}), ${short(topK[2][0])} (${topK[2][1]})` : ""],
-    ["Fotoğrafa yazılan", Math.round(100 * (cg.P || 0) / N) + "%", `${cg.P || 0} yorum; gerisi prompt'lara`],
+    autoL ? null : ["Fotoğrafa yazılan", Math.round(100 * (cg.P || 0) / N) + "%", `${cg.P || 0} yorum; gerisi prompt'lara`],
     ["Tekrar kullanılan", repN, `${H.repeats.length} farklı cümle/fikir`],
     ["Date teklifi", cs.D || 0, `${Math.round(100 * (cs.D || 0) / N)}%${dTop ? " · çoğu " + short(dTop[0]) : ""}`],
-  ].map(([l, v, d]) => `<div class="tile"><div class="l">${l}</div><div class="v" style="font-size:22px">${esc(v)}</div><div class="d">${esc(d)}</div></div>`).join("");
+  ].filter(Boolean).map(([l, v, d]) => `<div class="tile"><div class="l">${l}</div><div class="v" style="font-size:22px">${esc(v)}</div><div class="d">${esc(d)}</div></div>`).join("");
 
   const click = (k, v) => () => { Object.assign(SF, {s:"", k:"", g:"", tag:""}, {[k]: v}); syncSel(); drawList(true); };
   const ex = (key, code) => { const e = C.filter(c => c[key] === code); return e.slice(-2).map(c => `“${esc(c.c.slice(0, 60))}”`).join("<br>"); };
@@ -581,10 +583,10 @@ function renderConv(){
   const repHit = H.repeats.filter(r => r.idx.some(i => hit(C[i]))).slice(0, 3).map(r => r.name);
   $("#convtiles").innerHTML = [
     ["Sohbete dönen yorum", H1.length, `${C.length} yorumdan · genel oran %${(100 * base).toFixed(1)}`],
-    ["Prompt'a yazılanlar", ratio(c => c.g === "T"), `${C.filter(c => c.g === "T" && hit(c)).length} / ${C.filter(c => c.g === "T").length}`],
-    ["Fotoğrafa yazılanlar", ratio(c => c.g === "P"), `${C.filter(c => c.g === "P" && hit(c)).length} / ${C.filter(c => c.g === "P").length}`],
+    !hand() ? null : ["Prompt'a yazılanlar", ratio(c => c.g === "T"), `${C.filter(c => c.g === "T" && hit(c)).length} / ${C.filter(c => c.g === "T").length}`],
+    !hand() ? null : ["Fotoğrafa yazılanlar", ratio(c => c.g === "P"), `${C.filter(c => c.g === "P" && hit(c)).length} / ${C.filter(c => c.g === "P").length}`],
     ["Tekrar kullanılan cümleler", ratio(c => c.rep), `${C.filter(c => c.rep && hit(c)).length} / ${C.filter(c => c.rep).length}${repHit.length ? " (" + esc(repHit.join(", ")) + ")" : ""}`],
-  ].map(([l, v, d]) => `<div class="tile"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
+  ].filter(Boolean).map(([l, v, d]) => `<div class="tile"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
   const rows = (target, groups) => {
     const max = Math.max(...groups.map(g => g.n ? g.h / g.n : 0), base * 2, 1e-9);
     groups.sort((a, b) => (b.h / b.n) - (a.h / a.n) || b.n - a.n);
@@ -626,7 +628,7 @@ function renderConv(){
       out.push(`<p>${zs.length ? `<b>${esc(list(zs.map((g, i) => i ? g.label.toLowerCase() : g.label)))} hiç dönmemiş</b> (${zs.map(g => "0/" + g.n).join(" ve ")}). ` : ""}${zt.length ? `${esc(list(zt.map(x => x.t)))} etiketli yorumlar${zs.length ? " da öyle" : " hiç sohbete dönmemiş"}. ` : ""}${zk ? `${esc(zk.label)} konulu ${zk.n} yorumun hiçbiri sohbete dönmemiş.` : ""}</p>`);
     }
     const nT = C.filter(c => c.g === "T").length, nP = C.filter(c => c.g === "P").length;
-    if (nT >= 5 && nP >= 5){
+    if (hand() && nT >= 5 && nP >= 5){
       const rT = rate(c => c.g === "T"), rP = rate(c => c.g === "P");
       const a = C.filter(c => c.g === "T"), b = C.filter(c => c.g === "P");
       const p = fisher(a.filter(hit).length, a.length - a.filter(hit).length, b.filter(hit).length, b.length - b.filter(hit).length);
@@ -639,7 +641,7 @@ function renderConv(){
   if (!priv().matches){ $("#convlist").innerHTML = stub("The list of matched chats is", "matches"); return; }
   $("#convlist").innerHTML = C.filter(c => c.chat && MM[c.chat]).sort((a, b) => b.t.localeCompare(a.t)).map(c => { const m = MM[c.chat];
     return `<div class="cm ${c.kind === "rose" ? "rose" : ""}" style="${hit(c) ? "" : "opacity:.45"}"><div class="x">${esc(c.c)}</div>
-      <div class="m"><span>${c.kind === "rose" ? "🌹" : "♡"} ${fdate(c.d)}</span><span class="chip" style="padding:0 8px">${sty(c.s)}</span><span class="chip" style="padding:0 8px">${top_(c.k)}</span><span class="chip" style="padding:0 8px">${tgt(c.g)}</span><span class="chip" style="padding:0 8px;${c.conf === "kesin" ? "border-color:var(--s3)" : ""}">${esc(c.conf || "")}</span></div>
+      <div class="m"><span>${c.kind === "rose" ? "🌹" : "♡"} ${fdate(c.d)}</span><span class="chip" style="padding:0 8px">${sty(c.s)}</span><span class="chip" style="padding:0 8px">${top_(c.k)}</span><span class="chip tgt-only" style="padding:0 8px">${tgt(c.g)}</span><span class="chip" style="padding:0 8px;${c.conf === "kesin" ? "border-color:var(--s3)" : ""}">${esc(c.conf || "")}</span></div>
       <div class="m" style="margin-top:6px">→ <button class="chip openm" data-id="${esc(m.id)}" style="cursor:pointer">Match ${m.n} · ${m.msgs.length} mesaj</button><span>${esc(m.opener?.why || "")}</span></div>
       <div class="m" style="margin-top:4px;font-style:italic">“${esc((m.msgs[0].x || "🎤").slice(0, 90))}”</div></div>`; }).join("") || `<p class="note">Sohbete bağlanan yorum yok.</p>`;
   $("#convlist").onclick = e => { const b = e.target.closest(".openm"); if (b){ show("chats"); openMatch(b.dataset.id, true); } };
@@ -650,7 +652,7 @@ function drawList(scroll){
   const C = H.comments.filter(c => (!SF.s || c.s === SF.s) && (!SF.k || c.k === SF.k) && (!SF.g || c.g === SF.g) && (!SF.tag || (SF.tag === "__chat" ? c.chat : (c.tags || []).includes(SF.tag))) && (!SF.q || c.c.toLowerCase().includes(SF.q)));
   $("#scount").textContent = `${C.length} / ${H.comments.length} yorum`;
   $("#scmts").innerHTML = C.slice().reverse().map(c => `<div class="cm ${c.kind === "rose" ? "rose" : ""}"><div class="x">${esc(c.c)}</div>
-    <div class="m"><span>${c.kind === "rose" ? "🌹" : "♡"} ${fdate(c.d)}</span><span class="chip" style="padding:0 8px">${sty(c.s)}</span><span class="chip" style="padding:0 8px">${top_(c.k)}</span><span class="chip" style="padding:0 8px">${tgt(c.g)}</span>${(c.tags || []).map(t => `<span class="chip" style="padding:0 8px">${esc(t)}</span>`).join("")}<span>${esc(c.lang)}</span>${c.rep ? `<span>tekrar ×${c.rep}</span>` : ""}${c.chat ? `<b>→ ${mo ? "Match " + c.chat : "sohbet"} (${esc(c.conf || "")})</b>` : ""}</div></div>`).join("") || `<p class="note">Bu filtreyle yorum yok.</p>`;
+    <div class="m"><span>${c.kind === "rose" ? "🌹" : "♡"} ${fdate(c.d)}</span><span class="chip" style="padding:0 8px">${sty(c.s)}</span><span class="chip" style="padding:0 8px">${top_(c.k)}</span><span class="chip tgt-only" style="padding:0 8px">${tgt(c.g)}</span>${(c.tags || []).map(t => `<span class="chip" style="padding:0 8px">${esc(t)}</span>`).join("")}<span>${esc(c.lang)}</span>${c.rep ? `<span>tekrar ×${c.rep}</span>` : ""}${c.chat ? `<b>→ ${mo ? "Match " + c.chat : "sohbet"} (${esc(c.conf || "")})</b>` : ""}</div></div>`).join("") || `<p class="note">Bu filtreyle yorum yok.</p>`;
   if (scroll) $("#scmts").closest(".card").scrollIntoView({behavior: "smooth", block: "start"});
 }
 
@@ -666,8 +668,8 @@ function renderStats(){
   $("#statsub").textContent = `Account created ${fdate(H.signup)}. Swipe history starts ${fdate(first)}; everything before that wasn't in the export.`;
   const LS = L.length + S.length;
   $("#tiles").innerHTML = [
-    ["Profiles seen", fmt(LS + H.roses.length), "likes, roses + skips"],
-    ["Like rate", LS ? (100 * L.length / LS).toFixed(1) + "%" : "–", L.length ? `1 like per ${(LS / L.length).toFixed(1)} profiles` : ""],
+    ["Total swipes", fmt(LS + H.roses.length), "likes, roses + skips"],
+    ["Like rate", LS ? (100 * L.length / LS).toFixed(1) + "%" : "–", L.length ? `1 like per ${(LS / L.length).toFixed(1)} swipes` : ""],
     ["Conversations", M.length, L.length ? `${(100 * M.length / L.length).toFixed(1)} per 100 likes` : ""],
     ["Messages sent", fmt(allMsgs.length), `${M.reduce((a, m) => a + m.msgs.filter(x => x.a).length, 0)} voice notes`],
     ["Unmatched / blocked", H.blocks.length, "by you"],
@@ -677,7 +679,7 @@ function renderStats(){
   if (LS + H.roses.length) { const R = H.roses.length, short = M.filter(m => m.msgs.length < 10).length, mid = M.filter(m => m.msgs.length >= 10 && m.msgs.length < 50).length, long = M.length - short - mid;
     const withC = L.filter(l => (l.c || "").trim()).length;
     const nodes = [
-      {id: "seen", col: 0, label: "Profiles seen", color: "var(--ink-3)"},
+      {id: "seen", col: 0, label: "Total swipes", color: "var(--ink-3)"},
       {id: "skip", col: 1, label: "Skipped", color: "var(--muted-series)"},
       {id: "likec", col: 1, label: "Liked with a comment", color: "var(--s1)"},
       {id: "like", col: 1, label: "Liked, no comment", color: "var(--q2)"},
@@ -688,14 +690,15 @@ function renderStats(){
       {id: "mid", col: 3, label: "Got going (10–49)", color: "var(--s1)"},
       {id: "long", col: 3, label: "Long chat (50+)", color: "var(--q5)"},
     ];
-    // export can't link a chat to the like that started it, so conversations are split across like types proportionally
-    const likeAll = L.length + R, conv = Math.min(M.length, likeAll);
+    // export can't link a chat to the like that started it, so conversations are split across the two like types proportionally.
+    // Roses get no outgoing band at all: nothing in the export says what happened to them, so the node ends in a "?".
+    const likeAll = L.length, conv = Math.min(M.length, likeAll);
     const share = v => likeAll ? conv * v / likeAll : 0;
     const links = [
       ["seen", "skip", S.length], ["seen", "likec", withC], ["seen", "like", L.length - withC], ["seen", "rose", R],
       ["skip", "none", S.length],
-      ["likec", "none", withC - share(withC)], ["like", "none", L.length - withC - share(L.length - withC)], ["rose", "none", R - share(R)],
-      ["likec", "conv", share(withC)], ["like", "conv", share(L.length - withC)], ["rose", "conv", share(R)],
+      ["likec", "none", withC - share(withC)], ["like", "none", L.length - withC - share(L.length - withC)],
+      ["likec", "conv", share(withC)], ["like", "conv", share(L.length - withC)],
       ["conv", "short", short], ["conv", "mid", mid], ["conv", "long", long],
     ].map(([a, b, v]) => ({a, b, v}));
     const N = Object.fromEntries(nodes.map(n => [n.id, Object.assign(n, {inV: 0, outV: 0, inO: 0, outO: 0})]));
@@ -721,10 +724,17 @@ function renderStats(){
     });
     nodes.forEach(n => {
       const r = el("rect", {x: n.x, y: n.y, width: nw, height: n.h, rx: 2, fill: n.color}, s);
-      hover(r, `<b>${n.label}</b><br>${fmt(Math.round(n.v))} · ${pct(n.v, N.seen.v)} of all profiles seen`);
+      hover(r, `<b>${n.label}</b><br>${fmt(Math.round(n.v))} · ${pct(n.v, N.seen.v)} of all swipes`);
       const tx = n.x + nw + 8, ty = n.y + n.h / 2;
       txt(s, tx, ty - 2, n.label, {style: "font-size:13px;fill:var(--ink);font-weight:500"});
       txt(s, tx, ty + 13, `${fmt(Math.round(n.v))} · ${pct(n.v, N.seen.v)}`, {style: "font-size:12px"});
+      if (n.id === "rose" && n.v > 0){   // unknown outcome: a dotted stub ending in "?"
+        const qx0 = tx + 74, qx1 = qx0 + 46;
+        el("line", {x1: qx0, x2: qx1, y1: ty, y2: ty, stroke: n.color, "stroke-width": 2, "stroke-dasharray": "2 5", "stroke-linecap": "round", opacity: .8}, s);
+        const q = txt(s, qx1 + 8, ty + 6, "?", {style: "font-size:18px;font-weight:600;fill:var(--ink-2)"});
+        const qh = el("rect", {x: qx0 - 4, y: ty - 14, width: qx1 - qx0 + 30, height: 28, fill: "transparent"}, s);
+        hover(qh, "<b>Rose → ?</b><br>The export doesn't say what happened to roses");
+      }
     });
     $("#c-sankey").appendChild(s); } else empty($("#c-sankey"));
 
