@@ -195,16 +195,16 @@ button,input{font:inherit;color:inherit}
     },
     pd:{
       title:"Mahkûm ikilemi", sign:-1, min:0, max:20, unit:" yıl",
-      players:["Sen","Arkadaşın"], moves:["Sus","İtiraf et"],
+      players:["Sen","Arkadaşın"], moves:["Sus","Karşı tarafı suçla"],
       presets:[
-        {name:"Standart",pay:[[[3,3],[15,0]],[[0,15],[5,5]]]},
-        {name:"Sadakat",pay:[[[3,3],[15,4]],[[4,15],[9,9]]]}   // made up: Standart plus 4 years' worth for selling out a friend
+        {name:"Standart",pay:[[[3,3],[10,0]],[[0,10],[5,5]]]},
+        {name:"Sadakat",pay:[[[3,3],[10,4]],[[4,10],[9,9]]]}   // made up: Standart plus 4 years' worth for selling out a friend
       ],
-      labels:[["İkiniz de susarsanız","Sen susar, o itiraf ederse"],["Sen itiraf eder, o susarsa","İkiniz de itiraf ederseniz"]],
-      pick:[["İkiniz de susarsınız","Sen susarsın, arkadaşın itiraf eder"],["Sen itiraf edersin, arkadaşın susar","İkiniz de itiraf edersiniz"]],
-      short:[["İkiniz de susar","Sen susar, o itiraf eder"],["Sen itiraf eder, o susar","İkiniz de itiraf eder"]],
+      labels:[["İkiniz de susarsanız","Sen susar, o seni suçlarsa"],["Sen onu suçlar, o susarsa","İkiniz de birbirinizi suçlarsanız"]],
+      pick:[["İkiniz de susarsınız","Sen susarsın, arkadaşın seni suçlar"],["Sen arkadaşını suçlarsın, o susar","İkiniz de birbirinizi suçlarsınız"]],
+      short:[["İkiniz de susar","Sen susar, o suçlar"],["Sen suçlar, o susar","İkiniz de suçlar"]],
       inLabel:["Senin hapis yılın, ","Arkadaşının hapis yılı, "],
-      tuneNames:["İkiniz susar","Satılırsın","Satarsın","İkiniz öter"],
+      tuneNames:["İkiniz susar","Satılırsın","Satarsın","İkiniz suçlar"],
       bel:{h:"Arkadaşına ne kadar güveniyorsun?", q:"ihtimalle susar", x:"Arkadaşına güven (susma ihtimali)", y:"Beklenen hapis (yıl)",
            aria:"Arkadaşının susma ihtimaline göre her hamleden beklenen hapis yılı"}
     }
@@ -362,8 +362,8 @@ button,input{font:inherit;color:inherit}
     // summary
     var note="";
     if(!G.tip&&M.sign<0){   // no crossing: say which move is always better (fewer years), or that it makes no difference
-      var d0=G.u[1]-G.u[3], d1=G.u[0]-G.u[2];   // "Sus" minus "İtiraf et", at trust 0 and 1
-      note=(d0<=0&&d1<=0&&(d0||d1))?"itiraf hep daha az yıl":(d0>=0&&d1>=0&&(d0||d1))?"susmak hep daha az yıl":"yıllar hep eşit";
+      var d0=G.u[1]-G.u[3], d1=G.u[0]-G.u[2];   // "Sus" minus "Karşı tarafı suçla", at trust 0 and 1
+      note=(d0<=0&&d1<=0&&(d0||d1))?"suçlamak hep daha az yıl":(d0>=0&&d1>=0&&(d0||d1))?"susmak hep daha az yıl":"yıllar hep eşit";
     }
     $("s-tip").textContent=G.tip?(pct(G.tip.q)+(G.tip.frac?" ("+G.tip.frac+")":"")):"Yok";
     $("s-note").textContent=note; $("s-note").hidden=!note;
