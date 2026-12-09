@@ -23,6 +23,8 @@ def js(m):
     return f"<script>/* {m.group(1)} */\n{code}\n</script>"
 
 
+# blocks that only make sense on the website (e.g. present mode, which needs game.html beside it)
+html = re.sub(r'<!-- nobundle\b.*?<!-- /nobundle -->\n?', '', html, flags=re.S)
 html = re.sub(r'<link rel="stylesheet" href="([^"]+)">', css, html)
 html = re.sub(r'<script src="([^"]+)"></script>', js, html)
 out = ROOT / "dist" / "Hinge_Analyser.html"

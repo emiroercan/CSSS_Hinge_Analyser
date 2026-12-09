@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biz şimdi neyiz? · Calculating Love</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;500;600&family=Pixelify+Sans:wght@700&display=swap" rel="stylesheet">
+<style>
+/* Plan: a slide, not a page. Palette and type follow the Hinge Archive app and the Calculating Love title card. The matrix is the hero; words are labels only. */
+:root{--paper:#f4f3f0;--card:#fcfcfb;--ink:#0b0b0b;--muted:#52514e;--line:#d6d5cf;--p1:#256abf;--p2:#cf447a;--eq:#c98500;--eq-ink:#6b4700;--eq-bg:#fbeec6;
+  --display:"Source Serif 4",Georgia,serif;--body:Inter,system-ui,sans-serif;--pixel:"Pixelify Sans","Courier New",monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--paper:#111110;--card:#1a1a19;--ink:#f0efec;--muted:#aeada5;--line:#3a3a36;--p1:#5598e7;--p2:#e87ba4;--eq:#e0a52e;--eq-ink:#f5d58a;--eq-bg:#33280c}}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#111110;--card:#1a1a19;--ink:#f0efec;--muted:#aeada5;--line:#3a3a36;--p1:#5598e7;--p2:#e87ba4;--eq:#e0a52e;--eq-ink:#f5d58a;--eq-bg:#33280c}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:400 17px/1.4 var(--body)}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 20px 28px;display:flex;flex-direction:column;gap:18px}
+h1,h2,h3{font-family:var(--display);margin:0}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--p1);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 32px}
+.top h1{font:700 clamp(34px,4.5vw,56px)/1 var(--pixel);text-transform:uppercase;letter-spacing:.01em}
+.sum{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
+.sum dt{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.sum dd{margin:0;font:600 23px/1.2 var(--display)}
+</style>
+<header class="top">
+  <h1>Biz şimdi neyiz?</h1>
+  <dl class="sum" aria-live="polite">
+    <div><dt>Eşik</dt><dd id="s-tip"></dd></div>
+  </dl>
+</header>
+
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+.side{display:flex;flex-direction:column;gap:18px;min-width:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{border:1.5px solid var(--line);background:transparent;border-radius:999px;padding:5px 12px;font-size:14px;font-weight:500;cursor:pointer}
+.chip:hover{border-color:var(--ink)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.whatif{font-size:13px;color:var(--muted);margin:0 2px 0 8px}
+.mx{display:grid;grid-template-columns:auto auto minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px;align-items:stretch}
+.who{font:600 18px var(--display);display:flex;align-items:center;justify-content:center}
+.who.p2{grid-column:3/5;color:var(--p2)}
+.who.p1{grid-column:1;grid-row:3/5;color:var(--p1);writing-mode:vertical-rl;transform:rotate(180deg)}
+.lab{font-weight:600;font-size:17px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.2}
+.lab.row{max-width:6.6em;justify-content:flex-end;text-align:right;padding-right:4px}
+.cell{position:relative;container-type:inline-size;aspect-ratio:4/3;width:100%;min-width:0;border:2px solid var(--line);border-radius:12px;background-color:var(--paper);display:flex;flex-direction:column;transition:border-color .15s,background-color .15s}
+.cap{flex:none;min-height:42px;display:flex;align-items:center;justify-content:center;text-align:center;padding:5px 6px 0;font-weight:600;font-size:clamp(11.5px,6.6cqw,14.5px);line-height:1.2;white-space:pre-line;position:relative;z-index:1;pointer-events:none}
+.cap textarea{display:none;width:100%;height:37px;resize:none;text-align:center;font:inherit;color:inherit;background:var(--card);border:1.5px solid var(--muted);border-radius:6px;padding:0 4px;pointer-events:auto}
+.editing .cap textarea{display:block}
+.editing .cap .txt{display:none}
+.pa{position:relative;flex:1 0 auto;min-height:78px;
+  background-image:linear-gradient(to top right,transparent calc(50% - 1px),var(--line) calc(50% - 1px),var(--line) calc(50% + 1px),transparent calc(50% + 1px))}
+.cell.ne{background-color:var(--eq-bg);border-color:var(--eq)}
+.cell.sel{outline:3px solid var(--ink);outline-offset:3px}
+.pick{position:absolute;inset:0;border:0;background:transparent;border-radius:10px;cursor:pointer}
+.pay{position:absolute;pointer-events:none;font:600 clamp(22px,19cqw,42px)/1 var(--body);font-variant-numeric:tabular-nums;padding-bottom:4px;border-bottom:4px solid transparent}
+.pay.a{left:13%;bottom:9%;color:var(--p1)}
+.pay.b{right:13%;top:5%;color:var(--p2)}
+.pay.br{border-bottom-color:currentColor}
+.pay input{display:none;width:62px;height:38px;text-align:center;font:600 22px/1 var(--body);color:inherit;background:var(--card);border:2px solid currentColor;border-radius:8px;padding:0;pointer-events:auto}
+.editing .pay{padding-bottom:0;border-bottom:0}
+.editing .pay.a{left:7%;bottom:9%}
+.editing .pay.b{right:7%;top:4%}
+.editing .pay input{display:block}
+.editing .pay .val{display:none}
+.tune{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;margin-top:14px}
+.tuning .tune{display:grid}
+.tuning .cell{aspect-ratio:3/2}
+.tune label{display:grid;grid-template-columns:minmax(0,6.6em) minmax(0,1fr) 1.9em;align-items:center;gap:10px;font-size:14px;font-weight:600}
+.tune .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tune b{text-align:right;font-size:16px}
+.tune input{-webkit-appearance:none;appearance:none;width:100%;height:26px;margin:0;padding:0;background:transparent;cursor:pointer;touch-action:pan-y}
+.tune input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--ink) var(--fill,50%),var(--line) var(--fill,50%))}
+.tune input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;background:var(--ink);border:3px solid var(--card);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.tune input::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
+.tune input::-moz-range-progress{height:6px;border-radius:3px;background:var(--ink)}
+.tune input::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--ink);border:3px solid var(--card);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+@media (max-width:480px){.tune{grid-template-columns:1fr}}
+.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;margin-top:12px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:0;list-style:none;font-size:14px;color:var(--muted)}
+.key li{display:flex;align-items:center;gap:7px}
+.ul{width:18px;height:0;border-bottom:4px solid var(--ink)}
+.sq{width:14px;height:14px;border-radius:4px;background:var(--eq-bg);border:2px solid var(--eq)}
+@media (max-width:480px){.who.p1{display:none}.mx{gap:8px}.lab.row{font-size:14px}}
+</style>
+<div class="cols">
+  <section class="card" id="mxcard" aria-label="Kazanç matrisi">
+    <div class="bar" id="presets" role="group" aria-label="Kazanç setleri"></div>
+    <div class="mx" id="mx">
+      <div class="who p2" style="grid-row:1">Oyuncu 2</div>
+      <div class="lab" style="grid-column:3;grid-row:2">Açıl</div>
+      <div class="lab" style="grid-column:4;grid-row:2">Belirsiz kal</div>
+      <div class="who p1">Oyuncu 1</div>
+      <div class="lab row" style="grid-column:2;grid-row:3">Açıl</div>
+      <div class="lab row" style="grid-column:2;grid-row:4">Belirsiz kal</div>
+    </div>
+    <div class="tune" id="tune" role="group" aria-label="Kazançları kaydırarak ayarla"></div>
+    <div class="foot">
+      <ul class="key">
+        <li><span class="ul"></span>En iyi cevap</li>
+        <li><span class="sq"></span>Nash dengesi</li>
+      </ul>
+      <div class="bar"><button class="chip" id="tunebtn" type="button" aria-pressed="false" aria-controls="tune">Kaydırıcılar</button>
+      <button class="chip" id="edit" type="button" aria-pressed="false">Düzenle</button></div>
+    </div>
+  </section>
+
+  <div class="side">
+<style>
+.bel h3{font-size:23px;line-height:1.2}
+.bel label{display:block;margin-top:8px;font-size:18px}
+.bel input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:calc(90% + 28px);height:30px;margin:8px 0 2px calc(7.308% - 14px);padding:0;background:transparent;cursor:pointer;touch-action:pan-y}
+.bel input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(to right,var(--p1) var(--fill,50%),var(--line) var(--fill,50%))}
+.bel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:28px;height:28px;margin-top:-10px;border-radius:50%;background:var(--p1);border:3px solid var(--card);box-shadow:0 1px 5px rgba(0,0,0,.35)}
+.bel input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:var(--line)}
+.bel input[type=range]::-moz-range-progress{height:8px;border-radius:4px;background:var(--p1)}
+.bel input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--p1);border:3px solid var(--card);box-shadow:0 1px 5px rgba(0,0,0,.35)}
+.bel svg{display:block;width:100%;height:auto;margin-top:6px;cursor:ew-resize;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+.bel svg text{font-family:var(--body);font-size:12px;fill:var(--muted)}
+.ev{display:flex;flex-wrap:wrap;gap:8px 10px;margin:8px 0 0 -12px;font-size:18px}
+.ev span{display:flex;align-items:center;gap:8px;padding:2px 12px;border-radius:999px;font-weight:600}
+.ev span.win{background:var(--eq-bg);color:var(--eq-ink)}
+.ev b{display:inline-block;min-width:2.6em}
+.ev i{display:inline-block;width:24px;border-top:3px solid var(--p1)}
+.ev i.d{border-top-style:dashed;border-color:var(--ink)}
+</style>
+    <section class="card bel" aria-labelledby="h-bel">
+      <h3 id="h-bel">Ne kadar emin olmalısın?</h3>
+      <label for="belief"><b class="num" id="b-q"></b> ihtimalle açılır</label>
+      <input type="range" id="belief" min="0" max="100" step="1" value="60">
+      <p class="ev" aria-live="polite">
+        <span id="b-d"><i></i>Açıl <b class="num" id="b-dv"></b></span>
+        <span id="b-v"><i class="d"></i>Belirsiz kal <b class="num" id="b-vv"></b></span>
+      </p>
+      <svg id="chart" viewBox="0 0 520 360" role="img" aria-label="Oyuncu 2'nin açılma ihtimaline göre Oyuncu 1'in her hamleden beklenen kazancı"></svg>
+    </section>
+  </div>
+</div>
+
+</div>
+<script>
+(function(){
+  var PRESETS=[
+    {name:"Standart",pay:[[[3,3],[-5,2]],[[2,-5],[1,1]]]},
+    {name:"Hafif ret",pay:[[[3,3],[-1,2]],[[2,-1],[1,1]]]},
+    {name:"Situationship Kazanır",pay:[[[3,3],[-5,5]],[[5,-5],[1,1]]]},
+    {name:"İlişki Kazanır",pay:[[[3,3],[1,2]],[[2,1],[0,0]]]}
+  ];
+  var NAME=[["İkisi de açılır","1 açılır, 2 belirsiz kalır"],["1 belirsiz kalır, 2 açılır","İkisi de belirsiz kalır"]];
+  var SHORT=[["İkisi de açılır","1 açılır, 2 belirsiz"],["1 belirsiz, 2 açılır","İkisi de belirsiz"]];
+  var state={pay:JSON.parse(JSON.stringify(PRESETS[0].pay)),sel:null,q:60,editing:false,tune:false,v:2,labels:[["İki taraf da açıldı\nİlişki","Biz açıldık"],["O bize açıldı","Situationship"]]};
+  var $=function(id){return document.getElementById(id)};
+
+  function fmt(n){var r=Math.round(n*100)/100;return (r<0?"−":"")+String(Math.abs(r)).replace(".",",")}
+  function gcd(a,b){a=Math.abs(a);b=Math.abs(b);while(b){var t=b;b=a%b;a=t}return a||1}
+  function frac(n,d){if(n%1||d%1)return "";if(d<0){n=-n;d=-d}var g=gcd(n,d);return (n/g)+"/"+(d/g)}
+  function pct(x){return "%"+Math.round(x*100)}
+
+  /* ---------- game logic ---------- */
+  function analyse(){
+    var P=state.pay, br1=[[0,0],[0,0]], br2=[[0,0],[0,0]], ne=[], r, c;
+    for(r=0;r<2;r++)for(c=0;c<2;c++){
+      br1[r][c]=P[r][c][0]>=P[1-r][c][0];
+      br2[r][c]=P[r][c][1]>=P[r][1-c][1];
+      if(br1[r][c]&&br2[r][c])ne.push([r,c]);
+    }
+    var a=P[0][0][0], b=P[0][1][0], cc=P[1][0][0], d=P[1][1][0];
+    var k=a-b-cc+d, tip=null;                       // Player 1 indifferent when q = (d-b)/k
+    if(k!==0){var t=(d-b)/k; if(t>0&&t<1)tip={q:t,frac:frac(d-b,k),above:k>0}}
+    return {br1:br1,br2:br2,ne:ne,tip:tip,u:[a,b,cc,d]};
+  }
+
+  /* ---------- build static DOM ---------- */
+  var mx=$("mx"), cells=[[],[]];
+  for(var r=0;r<2;r++)for(var c=0;c<2;c++)(function(r,c){
+    var id=""+r+c, el=document.createElement("div");
+    el.className="cell"; el.style.gridColumn=(c+3); el.style.gridRow=(r+3);
+    el.innerHTML='<button class="pick" type="button" id="pick-'+id+'" aria-label="Vurgula: '+(r===c?"":"Oyuncu ")+NAME[r][c]+'"></button>'+
+      '<div class="cap"><span class="txt" id="lb-'+id+'"></span><textarea id="lt-'+id+'" rows="2" aria-label="Etiket, '+SHORT[r][c]+'"></textarea></div>'+
+      '<div class="pa">'+
+      '<span class="pay b"><span class="val" id="v2-'+id+'"></span><input type="number" step="1" min="-10" max="10" id="in2-'+id+'" aria-label="Oyuncu 2 kazancı, '+SHORT[r][c]+'"></span>'+
+      '<span class="pay a"><span class="val" id="v1-'+id+'"></span><input type="number" step="1" min="-10" max="10" id="in1-'+id+'" aria-label="Oyuncu 1 kazancı, '+SHORT[r][c]+'"></span>'+
+      '</div>';
+    mx.appendChild(el); cells[r][c]=el;
+    el.querySelector(".pick").addEventListener("click",function(){state.sel=(state.sel&&state.sel[0]===r&&state.sel[1]===c)?null:[r,c];render()});
+    $("lt-"+id).addEventListener("input",function(e){state.labels[r][c]=e.target.value;$("lb-"+id).textContent=e.target.value});
+    [0,1].forEach(function(p){
+      $("in"+(p+1)+"-"+id).addEventListener("input",function(e){
+        var v=parseFloat(e.target.value); if(isNaN(v))return;
+        state.pay[r][c][p]=Math.max(-10,Math.min(10,v)); render();
+      });
+    });
+  })(r,c);
+
+  /* four sliders, one per outcome; each sets the mirrored payoff for both players (symmetric game) */
+  var TUNE=[[0,0],[0,1],[1,0],[1,1]], tune=$("tune"), tunePending=false;
+  TUNE.forEach(function(rc,i){
+    var l=document.createElement("label"); l.setAttribute("for","tr-"+i);
+    l.innerHTML='<span class="nm" id="tn-'+i+'"></span><input type="range" id="tr-'+i+'" min="-10" max="10" step="1"><b class="num" id="tv-'+i+'"></b>';
+    tune.appendChild(l);
+    $("tr-"+i).addEventListener("input",function(e){
+      var v=+e.target.value; state.pay[rc[0]][rc[1]][0]=v; state.pay[rc[1]][rc[0]][1]=v;
+      if(!tunePending){tunePending=true;requestAnimationFrame(function(){tunePending=false;render()})}
+    });
+  });
+
+  var pre=$("presets");
+  PRESETS.forEach(function(p,i){
+    if(i===1){var w=document.createElement("span"); w.className="whatif"; w.textContent="Diğer türler:"; pre.appendChild(w)}
+    var b=document.createElement("button"); b.type="button"; b.className="chip"; b.id="preset-"+i; b.textContent=p.name;
+    b.addEventListener("click",function(){state.pay=JSON.parse(JSON.stringify(p.pay));render()});
+    pre.appendChild(b);
+  });
+  $("edit").addEventListener("click",function(){state.editing=!state.editing;render()});
+  $("tunebtn").addEventListener("click",function(){state.tune=!state.tune;render()});
+  var G=null, pending=false;
+  function setQ(v,fromSlider){
+    v=Math.max(0,Math.min(100,Math.round(v))); if(v===state.q&&!fromSlider)return;
+    state.q=v; if(!fromSlider)$("belief").value=v;
+    if(!pending){pending=true;requestAnimationFrame(function(){pending=false;belief()})}
+  }
+  $("belief").addEventListener("input",function(e){setQ(+e.target.value,true)});
+  (function(){ // drag anywhere on the chart to move the marker
+    var svg=$("chart"), down=false;
+    function at(e){var r=svg.getBoundingClientRect(); setQ(((e.clientX-r.left)/r.width*520-38)/(520-38-14)*100)}
+    svg.addEventListener("pointerdown",function(e){down=true; try{svg.setPointerCapture(e.pointerId)}catch(_){} at(e); e.preventDefault()});
+    svg.addEventListener("pointermove",function(e){if(down)at(e)});
+    ["pointerup","pointercancel","lostpointercapture"].forEach(function(n){svg.addEventListener(n,function(){down=false})});
+  })();
+
+  /* ---------- render ---------- */
+  function render(){
+    G=analyse(); var P=state.pay, r, c;
+    mx.classList.toggle("editing",state.editing);
+    $("mxcard").classList.toggle("tuning",!!state.tune); $("tunebtn").setAttribute("aria-pressed",!!state.tune);
+    $("edit").setAttribute("aria-pressed",state.editing); $("edit").textContent=state.editing?"Bitti":"Düzenle";
+    PRESETS.forEach(function(p,i){$("preset-"+i).setAttribute("aria-pressed",JSON.stringify(p.pay)===JSON.stringify(P))});
+    for(r=0;r<2;r++)for(c=0;c<2;c++){
+      var id=""+r+c, el=cells[r][c];
+      el.classList.toggle("ne",G.br1[r][c]&&G.br2[r][c]); el.classList.toggle("sel",!!state.sel&&state.sel[0]===r&&state.sel[1]===c);
+      el.querySelector(".pay.a").classList.toggle("br",G.br1[r][c]);
+      el.querySelector(".pay.b").classList.toggle("br",G.br2[r][c]);
+      $("lb-"+id).textContent=state.labels[r][c];
+      var ta=$("lt-"+id); if(document.activeElement!==ta)ta.value=state.labels[r][c];
+      for(var p=0;p<2;p++){
+        $("v"+(p+1)+"-"+id).textContent=fmt(P[r][c][p]);
+        var inp=$("in"+(p+1)+"-"+id); if(document.activeElement!==inp)inp.value=P[r][c][p];
+      }
+    }
+    // summary
+    $("s-tip").textContent=G.tip?(pct(G.tip.q)+(G.tip.frac?" ("+G.tip.frac+")":"")):"Yok";
+    TUNE.forEach(function(rc,i){
+      var v=P[rc[0]][rc[1]][0], lines=String(state.labels[rc[0]][rc[1]]||"").split("\n").filter(function(x){return x.trim()}), sl=$("tr-"+i);
+      $("tn-"+i).textContent=lines.length?lines[lines.length-1]:SHORT[rc[0]][rc[1]];
+      $("tv-"+i).textContent=fmt(v);
+      if(document.activeElement!==sl)sl.value=v;
+      sl.style.setProperty("--fill","calc(10px + "+((Math.max(-10,Math.min(10,v))+10)/20)+" * (100% - 20px))");
+    });
+    $("belief").value=state.q;
+    belief();
+  }
+
+  function belief(){
+    var q=state.q/100, a=G.u[0], b=G.u[1], cc=G.u[2], d=G.u[3];
+    var eD=q*a+(1-q)*b, eV=q*cc+(1-q)*d;
+    $("b-q").textContent="%"+state.q;
+    $("belief").style.setProperty("--fill","calc(14px + "+q+" * (100% - 28px))");
+    $("b-dv").textContent=fmt(eD); $("b-vv").textContent=fmt(eV);
+    $("b-d").classList.toggle("win",eD>eV+1e-9); $("b-v").classList.toggle("win",eV>eD+1e-9);
+    chart(G,q,eD,eV);
+  }
+
+  function chart(G,q,eD,eV){
+    var W=520,H=360,m={l:38,r:14,t:24,b:38}, a=G.u[0], b=G.u[1], cc=G.u[2], d=G.u[3];
+    var lo=Math.min(a,b,cc,d,0), hi=Math.max(a,b,cc,d,0); if(hi===lo)hi=lo+1;
+    var raw=(hi-lo)/5, pow=Math.pow(10,Math.floor(Math.log10(raw))), n=raw/pow, step=(n<=1?1:n<=2?2:n<=5?5:10)*pow;
+    lo=Math.floor(lo/step)*step; hi=Math.ceil(hi/step)*step;
+    var X=function(v){return m.l+v*(W-m.l-m.r)}, Y=function(v){return m.t+(hi-v)/(hi-lo)*(H-m.t-m.b)};
+    var s="", v;
+    if(G.tip){ // shade the side where defining pays
+      var x0=G.tip.above?X(G.tip.q):X(0), x1=G.tip.above?X(1):X(G.tip.q);
+      s+='<rect x="'+x0+'" y="'+m.t+'" width="'+(x1-x0)+'" height="'+(H-m.t-m.b)+'" fill="var(--p1)" opacity=".09"/>';
+    } else if(a>cc||b>d){
+      s+='<rect x="'+X(0)+'" y="'+m.t+'" width="'+(X(1)-X(0))+'" height="'+(H-m.t-m.b)+'" fill="var(--p1)" opacity=".09"/>';
+    }
+    for(v=lo;v<=hi+1e-9;v+=step){
+      var zero=Math.abs(v)<1e-9;
+      s+='<line x1="'+m.l+'" x2="'+(W-m.r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--'+(zero?'muted':'line')+')" stroke-width="'+(zero?1.25:1)+'"/>';
+      s+='<text x="'+(m.l-8)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+fmt(v)+'</text>';
+    }
+    [0,.25,.5,.75,1].forEach(function(t){
+      s+='<text x="'+X(t)+'" y="'+(H-m.b+16)+'" text-anchor="'+(t===0?'start':t===1?'end':'middle')+'">'+pct(t)+'</text>';
+    });
+    s+='<text x="'+X(.5)+'" y="'+(H-4)+'" text-anchor="middle">Karşı tarafın açılma ihtimali</text>';
+    s+='<line x1="'+X(0)+'" y1="'+Y(d)+'" x2="'+X(1)+'" y2="'+Y(cc)+'" stroke="var(--ink)" stroke-width="2.5" stroke-dasharray="7 5" stroke-linecap="round"/>';
+    s+='<line x1="'+X(0)+'" y1="'+Y(b)+'" x2="'+X(1)+'" y2="'+Y(a)+'" stroke="var(--p1)" stroke-width="3" stroke-linecap="round"/>';
+    if(G.tip){
+      var tx=X(G.tip.q);
+      s+='<line x1="'+tx+'" x2="'+tx+'" y1="'+m.t+'" y2="'+(H-m.b)+'" stroke="var(--eq)" stroke-width="2" stroke-dasharray="3 4"/>';
+      s+='<text x="'+tx+'" y="'+(m.t-8)+'" text-anchor="'+(G.tip.q>.85?'end':G.tip.q<.15?'start':'middle')+'" style="fill:var(--eq-ink);font-weight:600;font-size:13px">Eşik '+pct(G.tip.q)+'</text>';
+    }
+    var mxp=X(q);
+    s+='<line x1="'+mxp+'" x2="'+mxp+'" y1="'+m.t+'" y2="'+(H-m.b)+'" stroke="var(--ink)" stroke-width="1.25"/>';
+    s+='<circle cx="'+mxp+'" cy="'+Y(eV)+'" r="5.5" fill="var(--card)" stroke="var(--ink)" stroke-width="2.5"/>';
+    s+='<circle cx="'+mxp+'" cy="'+Y(eD)+'" r="6" fill="var(--p1)" stroke="var(--card)" stroke-width="2"/>';
+    $("chart").innerHTML=s;
+  }
+
+  function start(saved){
+    if(saved&&saved.pay){state.pay=saved.pay;state.sel=saved.sel||null;state.q=typeof saved.q==="number"?saved.q:60;state.editing=!!saved.editing;state.tune=!!saved.tune;if(saved.v===2&&saved.labels&&saved.labels.length===2)state.labels=saved.labels}
+    render();
+  }
+  var hot=window.claude&&window.claude.hot;
+  if(hot&&hot.snapshot)hot.snapshot(function(){return state});
+  if(hot&&hot.ready)hot.ready(start); else start((hot&&hot.data)||{});
+})();
+</script>
+</body>
+</html>
