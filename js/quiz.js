@@ -1,0 +1,907 @@
+/* Quiz page (quiz.html): one page for both roles.
+ *   players:  quiz.html?room=CODE        join with a nickname, answer on the phone, see points and rank
+ *   host:     quiz.html?host=1           quiz editor -> room with QR -> question -> reveal -> leaderboard -> final ranking
+ * Talks to server/quiz_server.py at window.QUIZ_API (js/quiz-config.js), or ?api=https://… . Every call is
+ * <base>/api/<name>, so a base with a path (https://example.org/quiz-api) works.
+ * Short polling (1 s) with a room version number; no timers in the game itself.
+ * The server is the source of truth: a reload at any point resumes from the ids/keys kept in localStorage.
+ * Every user-supplied string (nicknames, answers, question text) is put in the page as text (textContent),
+ * never as HTML. Loaded in <head>: sets the theme at once, builds the page on DOMContentLoaded.
+ */
+(function () {
+"use strict";
+try { const t = localStorage.getItem("hinge-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+
+const HA = window.HA = window.HA || {};
+const L = (en, tr) => (HA.L ? HA.L(en, tr) : en);
+const isTR = () => HA.lang === "tr";
+const params = new URLSearchParams(location.search);
+const LETTERS = "ABCDEF";
+const POLL_MS = 1000;
+
+/* ---------- storage ---------- */
+function mk(area){
+  return {
+    get(k){ try { return JSON.parse(area().getItem(k) || "null"); } catch (e) { return null; } },
+    set(k, v){ try { area().setItem(k, JSON.stringify(v)); } catch (e) {} },
+    del(k){ try { area().removeItem(k); } catch (e) {} },
+  };
+}
+const store = mk(() => localStorage), sess = mk(() => sessionStorage);
+const K_PLAYER = "quiz-player", K_HOST = "quiz-host", K_DRAFT = "quiz-draft", K_ROLE = "quiz-role";
+
+/* ---------- API address ---------- */
+function cleanBase(s){
+  if (s == null) return null;
+  try {
+    const u = new URL(String(s), location.href);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    return (u.origin + u.pathname).replace(/\/+$/, "");
+  } catch (e) { return null; }
+}
+let DEFAULT_API = null, PARAM_API = null, API = null;
+function setupApi(){
+  const cfg = window.QUIZ_API;
+  DEFAULT_API = (cfg === "" ? cleanBase(location.origin) : cleanBase(cfg)) || cleanBase(location.origin);
+  PARAM_API = params.has("api") ? cleanBase(params.get("api")) : null;
+  API = PARAM_API || DEFAULT_API;
+}
+const apiLabel = () => (API || "").replace(/^https?:\/\//, "");
+
+class ApiError extends Error {
+  constructor(code, status, detail){ super(code); this.code = code; this.status = status; this.detail = detail; }
+  get retry(){ return this.code === "network" || this.status >= 500 || this.status === 408 || this.status === 429; }
+}
+async function call(name, body, timeout){
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const t = ctl ? setTimeout(() => ctl.abort(), timeout || 9000) : 0;
+  let r;
+  try {
+    // text/plain + no custom headers = a "simple" CORS request: no preflight
+    r = await fetch(API + "/api/" + name, body === undefined
+      ? {cache: "no-store", signal: ctl && ctl.signal}
+      : {method: "POST", headers: {"Content-Type": "text/plain;charset=UTF-8"}, body: JSON.stringify(body), cache: "no-store", signal: ctl && ctl.signal});
+  } catch (e) {
+    throw new ApiError("network", 0);
+  } finally { clearTimeout(t); }
+  let j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok || !j || typeof j !== "object") throw new ApiError((j && j.error) || "http", r.status, j && j.message);
+  return j;
+}
+
+function errText(e){
+  const d = e && e.detail ? e.detail : "";
+  switch (e && e.code){
+    case "network": case "http": case "server_error":
+      return L(`Can't reach the quiz server (${apiLabel()}). Check your Wi-Fi or mobile data — retrying…`,
+               `Quiz sunucusuna ulaşılamıyor (${apiLabel()}). Wi-Fi'ını ya da mobil verini kontrol et — tekrar deneniyor…`);
+    case "room_not_found": return L("There is no room with this code. Check the code on the screen.", "Bu kodla bir oda yok. Ekrandaki kodu kontrol et.");
+    case "room_full": return L("This room is full.", "Bu oda dolu.");
+    case "rooms_full": return L("The server has too many open rooms right now. Try again in a minute.", "Sunucuda şu an çok fazla açık oda var. Bir dakika sonra tekrar dene.");
+    case "quiz_over": return L("This quiz has already finished.", "Bu quiz bitti.");
+    case "kicked": return L("The host removed you from this quiz.", "Quizi yöneten kişi seni bu quizden çıkardı.");
+    case "not_open": return L("This question is closed now.", "Bu soru artık kapandı.");
+    case "bad_player": return L("This phone is no longer in the room. Join again.", "Bu telefon artık odada değil. Tekrar katıl.");
+    case "bad_key": return L("This browser is not the host of that room any more.", "Bu tarayıcı artık o odanın sunucusu değil.");
+    case "bad_answer": return L("That answer can't be used: ", "Bu cevap kullanılamıyor: ") + d;
+    case "bad_input": return L("Check what you typed: ", "Yazdığını kontrol et: ") + d;
+    case "bad_quiz": return L("The quiz has a problem: ", "Quizde bir sorun var: ") + d;
+    case "too_large": return L("The quiz is too large.", "Quiz çok büyük.");
+    default: return L("Something went wrong", "Bir şeyler ters gitti") + (d ? ": " + d : ".");
+  }
+}
+
+/* ---------- DOM helpers: strings always become text nodes ---------- */
+function h(tag, props){
+  const e = document.createElement(tag);
+  if (props) for (const k in props){
+    const v = props[k];
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.slice(0, 2) === "on" && typeof v === "function") e.addEventListener(k.slice(2), v);
+    else if (k === "value" || k === "checked" || k === "disabled" || k === "selected") e[k] = v;
+    else e.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (let i = 2; i < arguments.length; i++) add(e, arguments[i]);
+  return e;
+}
+function add(e, c){
+  if (c == null || c === false) return;
+  if (Array.isArray(c)) c.forEach(x => add(e, x));
+  else e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+}
+const $ = id => document.getElementById(id);
+
+/* ---------- numbers ---------- */
+function fmtNum(x){
+  if (x == null || !isFinite(x)) return "–";
+  return Number(x).toLocaleString(isTR() ? "tr-TR" : "en-US", {maximumFractionDigits: 2});
+}
+const fmtPct = x => (x == null || !isFinite(x)) ? "–" : (isTR() ? "%" + fmtNum(x) : fmtNum(x) + "%");
+const fmtInt = x => Number(x || 0).toLocaleString(isTR() ? "tr-TR" : "en-US");
+// same rules as the server: one ',' or '.' is the decimal separator; spaces and a % sign are ignored
+function parseNum(s){
+  if (typeof s === "number") return isFinite(s) ? s : null;
+  s = String(s == null ? "" : s).trim().replace(/−/g, "-").replace(/[%\s  ]/g, "");
+  if (!s || (s.match(/[.,]/g) || []).length > 1) return null;
+  s = s.replace(",", ".");
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) return null;
+  const v = Number(s);
+  return isFinite(v) ? v : null;
+}
+const ordOf = (rank, of, tied) => isTR()
+  ? `${of} kişi içinde ${rank}.` + (tied ? " (berabere)" : "")
+  : `${HA.ord ? HA.ord(rank) : rank} of ${of}` + (tied ? " (tied)" : "");
+
+/* ---------- screens: rebuild when the key changes, otherwise update in place (keeps inputs and focus) ---------- */
+let screenKey = null, screenUpdate = null;
+function show(key, build){
+  if (key === screenKey && screenUpdate){ screenUpdate(); return; }
+  const r = build();
+  screenKey = key; screenUpdate = r.update || null;
+  $("app").replaceChildren(r.el);
+  if (r.update) r.update();
+  if (r.focus) setTimeout(() => { try { r.focus.focus(); } catch (e) {} }, 0);
+}
+function rerender(){ screenKey = null; render(); }
+
+/* ---------- network banner + poll loop ---------- */
+function setNet(msg){ const n = $("net"); if (!n) return; n.hidden = !msg; n.textContent = msg || ""; }
+let loopId = 0, loopTimer = 0, loopNow = null;
+function loop(fn){
+  const id = ++loopId; let fails = 0;
+  clearTimeout(loopTimer);
+  const tick = async () => {
+    if (id !== loopId) return;
+    clearTimeout(loopTimer);
+    let wait = POLL_MS;
+    try { await fn(); fails = 0; setNet(null); }
+    catch (e){
+      if (id !== loopId) return;
+      if (e instanceof ApiError && e.retry){ fails++; if (fails >= 2) setNet(errText(e)); wait = Math.min(5000, POLL_MS * (1 + fails)); }
+      else { if (window.console) console.error(e); fails++; wait = 3000; }
+    }
+    if (id === loopId) loopTimer = setTimeout(tick, wait);
+  };
+  loopNow = tick;
+  tick();
+}
+function stopLoop(){ loopId++; clearTimeout(loopTimer); loopNow = null; setNet(null); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && loopNow) loopNow(); });
+
+/* ---------- role ---------- */
+let role = "player";
+function pickRole(){
+  if (params.get("host") === "1") role = "host";
+  else if (params.get("room")) role = "player";
+  else role = sess.get(K_ROLE) === "host" ? "host" : "player";   // the analyser's overlay reloads this page without ?host=1
+  if (role === "host") sess.set(K_ROLE, "host");
+  document.body.classList.toggle("host", role === "host");
+}
+function pageURL(extra){   // this page's own address, keeping ?api= and ?lang=
+  const q = new URLSearchParams();
+  for (const k in extra) if (extra[k] != null) q.set(k, extra[k]);
+  if (PARAM_API) q.set("api", PARAM_API);
+  if (params.get("lang")) q.set("lang", params.get("lang"));
+  const s = q.toString();
+  return location.pathname + (s ? "?" + s : "");
+}
+function joinLink(room){   // what the QR code holds: public address of this page + room (+ api if not the default)
+  const u = new URL(location.href);
+  u.search = ""; u.hash = "";
+  u.searchParams.set("room", room);
+  if (PARAM_API && PARAM_API !== DEFAULT_API) u.searchParams.set("api", PARAM_API);
+  return u.href;
+}
+
+/* ====================================================================== PLAYER */
+let P = null, pst = null, pv = null, pend = null, playerMsg = null;
+
+function playerBoot(){
+  const s = store.get(K_PLAYER);
+  const want = (params.get("room") || "").toUpperCase();
+  if (s && s.api === API && s.id && s.token && (!want || s.room === want)){ P = s; startPlayer(); }
+  else renderJoin();
+}
+function startPlayer(){
+  loop(async () => {
+    try {
+      const r = await call("poll", {room: P.room, id: P.id, token: P.token, v: pv});
+      if (!r.same){ pv = r.v; pst = r; render(); }
+    } catch (e){
+      if (e instanceof ApiError && ["kicked", "bad_player", "room_not_found"].includes(e.code)){
+        stopLoop(); store.del(K_PLAYER);
+        const room = P.room; P = null; pst = null; pv = null;
+        if (e.code === "kicked") renderKicked();
+        else { playerMsg = errText(e); renderJoin(e.code === "room_not_found" ? "" : room); }
+        return;
+      }
+      throw e;
+    }
+  });
+}
+
+function renderJoin(prefill){
+  stopLoop(); P = null; pst = null;
+  const code = h("input", {class: "field", id: "jcode", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", maxlength: 5, inputmode: "text",
+    value: (prefill != null ? prefill : params.get("room") || "").toUpperCase().slice(0, 5), "aria-label": L("Room code", "Oda kodu"),
+    style: "font:700 28px var(--body);letter-spacing:.2em;text-transform:uppercase;text-align:center"});
+  const last = store.get("quiz-name") || "";
+  const name = h("input", {class: "field", id: "jname", autocomplete: "nickname", maxlength: 30, value: last, enterkeyhint: "go", "aria-label": L("Nickname", "Takma ad")});
+  const err = h("p", {class: "err", role: "alert", text: playerMsg || ""}); playerMsg = null;
+  const btn = h("button", {class: "btn", type: "submit", text: L("Join", "Katıl")});
+  const form = h("form", {class: "card", style: "display:flex;flex-direction:column;gap:14px", novalidate: true},
+    h("div", null, h("label", {class: "lbl", for: "jcode", text: L("Room code", "Oda kodu")}), code),
+    h("div", null, h("label", {class: "lbl", for: "jname", text: L("Your nickname", "Takma adın")}), name,
+      h("p", {class: "help", style: "margin:6px 0 0", text: L("Shown on the big screen. No real name needed.", "Büyük ekranda görünür. Gerçek adın gerekmez.")})),
+    err, btn);
+  form.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const room = code.value.trim().toUpperCase(), nick = name.value.trim();
+    if (room.length !== 5){ err.textContent = L("The room code has 5 characters.", "Oda kodu 5 karakter."); code.focus(); return; }
+    if (!nick){ err.textContent = L("Pick a nickname.", "Bir takma ad seç."); name.focus(); return; }
+    btn.disabled = true; err.textContent = "";
+    try {
+      const r = await call("join", {room, name: nick});
+      store.set("quiz-name", nick);
+      P = {api: API, room: r.room, id: r.id, token: r.token, name: r.name};
+      store.set(K_PLAYER, P);
+      sess.del(K_ROLE);
+      history.replaceState(null, "", pageURL({room: r.room}));
+      pst = r.state; pv = r.state.v;
+      render(); startPlayer();
+    } catch (e){ err.textContent = errText(e); btn.disabled = false; }
+  });
+  const hs = store.get(K_HOST);
+  screenKey = "join"; screenUpdate = null;
+  $("app").replaceChildren(h("div", {class: "ply"},
+    h("h1", {text: L("Join the quiz", "Quize katıl")}),
+    form,
+    hs && hs.api === API ? h("a", {class: "linkish", href: pageURL({host: "1"}), text: L(`Back to the room you host (${hs.room})`, `Yönettiğin odaya dön (${hs.room})`)}) : null,
+    h("a", {class: "linkish", href: pageURL({host: "1"}), text: L("Host a quiz →", "Quiz yönet →")})));
+  setTimeout(() => (code.value.length === 5 ? name : code).focus(), 0);
+}
+
+function renderKicked(){
+  screenKey = "kicked"; screenUpdate = null;
+  $("app").replaceChildren(h("div", {class: "ply"}, h("div", {class: "card feedback"},
+    h("p", {class: "verdict", text: L("You were removed", "Çıkarıldın")}),
+    h("p", {class: "line", text: errText({code: "kicked"})}),
+    h("button", {class: "btn", type: "button", text: L("Join again", "Tekrar katıl"), onclick: () => renderJoin("")}))));
+}
+
+function leaveRoom(){
+  if (!confirm(L("Leave this quiz on this phone?", "Bu telefonda quizden çıkılsın mı?"))) return;
+  stopLoop(); store.del(K_PLAYER); P = null; pst = null; pv = null;
+  history.replaceState(null, "", pageURL({}));
+  renderJoin("");
+}
+
+function meLine(){
+  return h("p", {class: "me-tag"}, L("Playing as ", "Oyuncu: "), h("b", {text: pst.me.name}), " · ",
+    h("button", {class: "linkish", type: "button", text: L("leave", "çık"), onclick: leaveRoom}));
+}
+
+function answerText(q, a){
+  if (a == null) return "–";
+  if (q.type === "choice") return (LETTERS[a] || "?") + " · " + (q.options[a] != null ? q.options[a] : "");
+  if (q.type === "percent") return fmtPct(a);
+  if (q.type === "number") return fmtNum(a) + (q.unit ? " " + q.unit : "");
+  return String(a);
+}
+
+function renderPlayer(){
+  if (!pst) return;
+  const ph = pst.phase;
+  if (ph === "lobby") return show("p-lobby", playerLobby);
+  if (ph === "question") return show("p-q" + pst.question.i, playerQuestion);
+  if (ph === "reveal" || ph === "board") return show("p-r" + pst.question.i + "-" + pst.v, playerFeedback);
+  if (ph === "final") return show("p-final", playerFinal);
+}
+
+function playerLobby(){
+  const n = h("span", {class: "num"});
+  return {el: h("div", {class: "ply"},
+    h("div", {class: "card feedback"},
+      h("p", {class: "verdict", text: L("You're in!", "Odadasın!")}),
+      h("p", {class: "ranknote", text: pst.me.name}),
+      h("p", {class: "line"}, L("Waiting for the host to start. Players in the room: ", "Sunucunun başlatması bekleniyor. Odadaki oyuncu: "), n)),
+    pst.title ? h("p", {class: "muted", style: "text-align:center", text: pst.title}) : null,
+    meLine()),
+  update(){ n.textContent = fmtInt(pst.players); }};
+}
+
+function playerQuestion(){
+  const q = pst.question, qi = q.i;
+  pend = null;
+  const status = h("p", {class: "status", "aria-live": "polite"});
+  const cur = () => (pend && pend.qi === qi && pend.state !== "saved" ? pend.value : pst.answer);
+  let refresh = () => {};
+  async function send(value){
+    pend = {qi, value, state: "saving"}; upd();
+    try {
+      const r = await call("answer", {room: P.room, id: P.id, token: P.token, q: qi, answer: value});
+      if (!pend || pend.qi !== qi) return;
+      pend = {qi, value: r.answer, state: "saved"};
+      pst.answer = r.answer;
+    } catch (e){
+      if (!pend || pend.qi !== qi) return;
+      pend.state = "error"; pend.err = errText(e);
+      if (e.code === "not_open" && loopNow) loopNow();
+    }
+    upd();
+  }
+  function upd(){
+    refresh();
+    status.className = "status";
+    if (pend && pend.qi === qi && pend.state === "saving") status.textContent = L("Sending…", "Gönderiliyor…");
+    else if (pend && pend.qi === qi && pend.state === "error"){ status.textContent = pend.err; status.className = "status err"; }
+    else if (pst.answer != null){
+      status.className = "status saved";
+      status.textContent = L("✓ Saved: ", "✓ Kaydedildi: ") + answerText(q, pst.answer) + L(". You can change it until the host reveals the answer.", ". Cevap açıklanana kadar değiştirebilirsin.");
+    } else status.textContent = q.type === "text" && q.open ? L("Open question: no points, just answers on the big screen.", "Açık soru: puan yok, cevaplar büyük ekranda görünür.") : "";
+  }
+
+  let input, focus = null;
+  if (q.type === "choice"){
+    const btns = q.options.map((o, i) => h("button", {class: "choice", type: "button", "aria-pressed": "false", onclick: () => send(i)},
+      h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: o})));
+    input = h("div", {class: "choices", role: "group", "aria-label": L("Options", "Seçenekler")}, btns);
+    refresh = () => { const c = cur(); btns.forEach((b, i) => b.setAttribute("aria-pressed", c === i ? "true" : "false")); };
+  } else if (q.type === "text"){
+    const f = h("input", {class: "field", type: "text", maxlength: 80, autocomplete: "off", enterkeyhint: "send", value: pst.answer != null ? pst.answer : "",
+      "aria-label": L("Your answer", "Cevabın")});
+    const form = h("form", {class: "answer-row", novalidate: true}, f, h("button", {class: "btn", type: "submit", text: L("Send", "Gönder")}));
+    form.addEventListener("submit", ev => { ev.preventDefault(); const v = f.value.trim(); if (!v){ status.textContent = L("Type an answer first.", "Önce bir cevap yaz."); status.className = "status err"; return; } send(v); });
+    input = form; focus = f;
+  } else if (q.type === "number"){
+    const f = h("input", {class: "field num", type: "text", inputmode: "decimal", autocomplete: "off", enterkeyhint: "send", value: pst.answer != null ? fmtNumRaw(pst.answer) : "",
+      "aria-label": L("Your answer (a number)", "Cevabın (bir sayı)"), placeholder: L("a number", "bir sayı")});
+    const form = h("form", {class: "answer-row", novalidate: true}, f, q.unit ? h("span", {class: "unit", text: q.unit}) : null, h("button", {class: "btn", type: "submit", text: L("Send", "Gönder")}));
+    form.addEventListener("submit", ev => { ev.preventDefault(); const v = parseNum(f.value); if (v == null){ status.textContent = L("That is not a number (use , or . for decimals).", "Bu bir sayı değil (ondalık için , ya da . kullan)."); status.className = "status err"; return; } send(v); });
+    input = form; focus = f;
+  } else {
+    const start = pst.answer != null ? pst.answer : 50;
+    const big = h("div", {class: "big", "aria-hidden": "true"});
+    const sl = h("input", {class: "slider", type: "range", min: 0, max: 100, step: 1, value: Math.round(start), "aria-label": L("Your answer in percent", "Yüzde olarak cevabın")});
+    const box = h("input", {class: "field num", type: "text", inputmode: "decimal", autocomplete: "off", value: fmtNumRaw(start), "aria-label": L("Percent", "Yüzde"), style: "max-width:7em;text-align:center"});
+    const paint = v => { big.textContent = fmtPct(v); sl.style.setProperty("--fill", Math.max(0, Math.min(100, v)) + "%"); };
+    sl.addEventListener("input", () => { box.value = sl.value; paint(+sl.value); });
+    box.addEventListener("input", () => { const v = parseNum(box.value); if (v != null && v >= 0 && v <= 100){ sl.value = Math.round(v); paint(v); } });
+    paint(start);
+    const form = h("form", {class: "pct", novalidate: true}, big, sl,
+      h("div", {class: "answer-row"}, box, h("span", {class: "unit", text: "%"}), h("button", {class: "btn grow", type: "submit", text: L("Send", "Gönder")})));
+    form.addEventListener("submit", ev => { ev.preventDefault(); const v = parseNum(box.value);
+      if (v == null || v < 0 || v > 100){ status.textContent = L("Pick a number from 0 to 100.", "0 ile 100 arasında bir sayı seç."); status.className = "status err"; return; } send(v); });
+    input = form;
+  }
+  return {el: h("div", {class: "ply"},
+    h("p", {class: "qmeta", text: L(`Question ${qi + 1} of ${q.count}`, `Soru ${qi + 1} / ${q.count}`)}),
+    h("p", {class: "qtext", text: q.text}),
+    input, status, meLine()),
+  update: upd, focus};
+}
+function fmtNumRaw(x){ const s = String(x); return isTR() ? s.replace(".", ",") : s; }
+
+function playerFeedback(){
+  const q = pst.question, r = pst.result || {}, me = pst.me;
+  let cls = "", verdict, lines = [];
+  if (r.open){ verdict = L("Open question", "Açık soru"); lines.push(L("No points for this one.", "Bu soru puansız.")); }
+  else if (!r.answered){ verdict = L("No answer", "Cevap yok"); cls = "no"; }
+  else if (q.type === "choice" || q.type === "text"){ cls = r.correct ? "ok" : "no"; verdict = r.correct ? L("Correct!", "Doğru!") : L("Not this time", "Bu sefer olmadı"); }
+  else if (r.diff === 0){ cls = "ok"; verdict = L("Exact!", "Tam isabet!"); }
+  else {
+    cls = r.points > 0 ? "ok" : "no";
+    verdict = q.type === "percent" ? L(`Off by ${fmtNum(r.diff)} percentage points`, `${fmtNum(r.diff)} yüzde puan uzaktın`)
+      : L(`Off by ${fmtNum(r.diff)}${q.unit ? " " + q.unit : ""}`, `${fmtNum(r.diff)}${q.unit ? " " + q.unit : ""} uzaktın`);
+  }
+  if (r.answered) lines.push(h("span", null, L("Your answer: ", "Cevabın: "), h("b", {text: answerText(q, pst.answer)})));
+  if (!r.open && r.answer != null) lines.push(h("span", null, L("Correct answer: ", "Doğru cevap: "), h("b", {text: answerText(q, r.answer)})));
+  if (r.avg != null) lines.push(L("Room average: ", "Odanın ortalaması: ") + answerText(q, Math.round(r.avg * 10) / 10));
+  return {el: h("div", {class: "ply"},
+    h("p", {class: "qmeta", text: L(`Question ${q.i + 1} of ${q.count}`, `Soru ${q.i + 1} / ${q.count}`)}),
+    h("div", {class: "card feedback " + cls},
+      h("p", {class: "verdict", text: verdict}),
+      r.open ? null : h("p", {class: "pts", text: "+" + fmtInt(r.points || 0)}),
+      r.open ? null : h("p", {class: "muted", style: "margin-top:-6px", text: L("points", "puan")}),
+      lines.map(x => h("p", {class: "line"}, x))),
+    h("div", {class: "card feedback"},
+      h("p", {class: "ranknote", text: ordOf(me.rank, me.of, me.tied)}),
+      h("p", {class: "line", text: L("Total: ", "Toplam: ") + fmtInt(me.total) + L(" points", " puan")})),
+    h("p", {class: "muted", style: "text-align:center", text: L("Next question coming up…", "Sıradaki soru geliyor…")}),
+    meLine())};
+}
+
+function playerFinal(){
+  const me = pst.me;
+  return {el: h("div", {class: "ply"},
+    h("h1", {text: L("Final ranking", "Final sıralaması")}),
+    h("div", {class: "card feedback ok"},
+      h("p", {class: "verdict", text: isTR() ? `${me.of} kişi içinde ${me.rank}. oldun` + (me.tied ? " (berabere)" : "") : `You finished ${HA.ord ? HA.ord(me.rank) : me.rank} of ${me.of}` + (me.tied ? " (tied)" : "")}),
+      h("p", {class: "pts", text: fmtInt(me.total)}),
+      h("p", {class: "muted", style: "margin-top:-6px", text: L("points", "puan")})),
+    pst.podium && pst.podium.length ? h("div", {class: "card"},
+      h("p", {class: "lbl", text: L("Podium", "Podyum")}),
+      h("ol", {class: "podlist"}, pst.podium.map(p => h("li", null, h("b", {text: (isTR() ? p.rank + "." : (HA.ord ? HA.ord(p.rank) : p.rank))}), h("span", {text: p.name}), h("span", {class: "t", text: fmtInt(p.total)}))))) : null,
+    h("p", {class: "muted", style: "text-align:center", text: L("Thanks for playing!", "Oynadığın için teşekkürler!")}),
+    meLine())};
+}
+
+/* ====================================================================== HOST */
+let H = null, hst = null, hv = null, busy = false, hostMsg = null, playersOpen = false;
+
+function hostBoot(){
+  const s = store.get(K_HOST);
+  if (s && s.api === API && s.room && s.key){ H = s; startHost(); }
+  else renderEditor();
+}
+function startHost(){
+  loop(async () => {
+    try {
+      const r = await call("host", {room: H.room, key: H.key, v: hv});
+      if (!r.same){ hv = r.v; hst = r; render(); }
+    } catch (e){
+      if (e instanceof ApiError && (e.code === "room_not_found" || e.code === "bad_key")){
+        stopLoop(); store.del(K_HOST);
+        hostMsg = L(`Room ${H.room} no longer exists on the server (it ended or expired).`, `${H.room} odası artık sunucuda yok (bitti ya da süresi doldu).`);
+        H = null; hst = null; hv = null; renderEditor();
+        return;
+      }
+      throw e;
+    }
+  });
+}
+async function act(action, extra){
+  if (busy || !H) return;
+  busy = true; document.querySelectorAll("[data-act]").forEach(b => { b.disabled = true; });
+  try {
+    const r = await call("action", Object.assign({room: H.room, key: H.key, action, phase: hst && hst.phase, qi: hst && hst.qi}, extra || {}));
+    if (r.closed){ stopLoop(); store.del(K_HOST); H = null; hst = null; hv = null; busy = false; renderEditor(); return; }
+    hv = r.v; hst = r;
+  } catch (e){ alertMsg(errText(e)); }
+  busy = false;
+  document.querySelectorAll("[data-act]").forEach(b => { b.disabled = false; });
+  render();
+}
+function alertMsg(t){ setNet(t); setTimeout(() => { if ($("net").textContent === t) setNet(null); }, 6000); }
+
+function renderHost(){
+  if (!hst) return;
+  const ph = hst.phase;
+  if (ph === "lobby") show("h-lobby", hostLobby);
+  else if (ph === "question") show("h-q" + hst.qi, hostQuestion);
+  else if (ph === "reveal") show("h-r" + hst.qi, hostReveal);
+  else if (ph === "board") show("h-b" + hst.qi, hostBoard);
+  else show("h-final", hostFinal);
+  drawPlayersDialog();
+}
+
+function hostBar(){
+  const n = h("span", {class: "num"});
+  const bar = h("div", {class: "hbar"},
+    h("span", {class: "code", title: L("Room code", "Oda kodu"), text: hst.room}),
+    h("span", {class: "muted"}, n, " ", L("players", "oyuncu")),
+    h("span", {class: "grow"}),
+    h("button", {class: "btn ghost small", type: "button", text: L("Players", "Oyuncular"), onclick: () => { playersOpen = true; drawPlayersDialog(); }}),
+    hst.phase !== "final" && hst.phase !== "lobby" ? h("button", {class: "btn danger small", type: "button", "data-act": "end", text: L("End quiz", "Quizi bitir"),
+      onclick: () => { if (confirm(L("End the quiz now and show the final ranking?", "Quiz şimdi bitirilip final sıralaması gösterilsin mi?"))) act("end"); }}) : null);
+  return {bar, update(){ n.textContent = fmtInt(hst.players.length); }};
+}
+function qLabel(q){ return {choice: L("Multiple choice", "Çoktan seçmeli"), text: L("Type the answer", "Cevabı yaz"), number: L("Guess the number", "Sayıyı tahmin et"), percent: L("Guess the percentage", "Yüzdeyi tahmin et")}[q.type]; }
+
+function hostLobby(){
+  const b = hostBar();
+  const link = joinLink(hst.room);
+  let qr;
+  try { qr = HA.qr.svg(link); qr.setAttribute("aria-label", L("QR code to join: ", "Katılmak için QR kod: ") + link); }
+  catch (e){ qr = h("p", {class: "muted", text: "QR"}); }
+  const chips = h("div", {class: "chips"});
+  const count = h("h2");
+  const start = h("button", {class: "btn", type: "button", "data-act": "start", text: L("Start the quiz", "Quizi başlat"), onclick: () => act("start")});
+  const el = h("div", {class: "stage"}, b.bar,
+    h("div", {class: "lobby"},
+      h("div", {class: "card joinbox"},
+        h("p", {class: "lbl", text: L("Scan to join", "Katılmak için tara")}),
+        h("div", {class: "qr"}, qr),
+        h("p", {class: "url", text: shownLink(link)}),
+        h("p", {class: "lbl", style: "margin-top:6px", text: L("Room code", "Oda kodu")}),
+        h("div", {class: "bigcode", text: hst.room})),
+      h("div", {class: "people"}, count, chips,
+        h("div", {class: "controls", style: "margin-top:24px"}, start,
+          h("button", {class: "btn ghost", type: "button", "data-act": "close", text: L("Cancel room", "Odayı iptal et"),
+            onclick: () => { if (confirm(L("Close this room? Players will be sent out.", "Oda kapatılsın mı? Oyuncular çıkarılır."))) act("close"); }}),
+          h("span", {class: "muted", text: L(`${hst.count} questions`, `${hst.count} soru`) + (hst.quiz.title ? " · " + hst.quiz.title : "")})))));
+  return {el, update(){
+    b.update();
+    count.textContent = hst.players.length ? L(`${hst.players.length} joined`, `${hst.players.length} kişi katıldı`) : L("Waiting for players…", "Oyuncular bekleniyor…");
+    const sorted = hst.players.slice().sort((x, y) => (x.id.slice(1) - y.id.slice(1)));
+    chips.replaceChildren(...sorted.map(p => h("span", {class: "chip"}, h("span", {text: p.name}),
+      h("button", {class: "x", type: "button", title: L("Remove", "Çıkar"), "aria-label": L("Remove ", "Çıkar: ") + p.name, text: "✕", onclick: () => kick(p)}))));
+    start.disabled = busy || !hst.players.length;
+  }};
+}
+function shownLink(link){ let t = link; try { t = decodeURIComponent(link); } catch (e) {} return t.replace(/^https?:\/\//, ""); }
+function kick(p){ if (confirm(L(`Remove ${p.name} from the quiz?`, `${p.name} quizden çıkarılsın mı?`))) act("kick", {player: p.id}); }
+
+function questionHead(q){
+  return [h("p", {class: "qmeta", text: L(`Question ${hst.qi + 1} of ${hst.count}`, `Soru ${hst.qi + 1} / ${hst.count}`) + " · " + qLabel(q)}),
+    h("p", {class: "qtext", text: q.text})];
+}
+function hostQuestion(){
+  const b = hostBar(), q = hst.quiz.questions[hst.qi];
+  const n = h("span", {class: "n"}), of = h("span", {class: "muted"}), bar = h("i");
+  let body;
+  if (q.type === "choice") body = h("div", {class: "hopts"}, q.options.map((o, i) => h("div", {class: "hopt"}, h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: o}))));
+  else if (q.type === "percent") body = h("p", {class: "hint", text: L("Answer on your phone: 0 to 100%", "Telefonundan cevapla: %0 ile %100 arası")});
+  else if (q.type === "number") body = h("p", {class: "hint", text: L("Answer on your phone with a number", "Telefonundan bir sayıyla cevapla") + (q.unit ? ` (${q.unit})` : "")});
+  else body = h("p", {class: "hint", text: q.accept && q.accept.length ? L("Type your answer on your phone", "Cevabını telefonuna yaz") : L("Open question: type anything, no points", "Açık soru: istediğini yaz, puan yok")});
+  const reveal = h("button", {class: "btn", type: "button", "data-act": "reveal", text: q.type === "text" && !q.accept.length ? L("Show the answers", "Cevapları göster") : L("Reveal the answer", "Cevabı göster"), onclick: () => act("reveal")});
+  return {el: h("div", {class: "stage hq"}, b.bar, questionHead(q), body,
+    h("div", {class: "counter"}, n, of),
+    h("div", {class: "progress"}, bar),
+    h("div", {class: "controls"}, reveal, h("span", {class: "muted", text: L("Players can change their answer until you reveal.", "Oyuncular sen cevabı gösterene kadar değiştirebilir.")}))),
+  update(){
+    b.update();
+    const tot = hst.players.length;
+    n.textContent = fmtInt(hst.answered);
+    of.textContent = L(` of ${tot} answered`, ` / ${tot} cevapladı`);
+    bar.style.width = (tot ? 100 * hst.answered / tot : 0) + "%";
+    reveal.disabled = busy;
+  }};
+}
+
+function nextButtons(boardToo){
+  const last = hst.qi + 1 >= hst.count;
+  return h("div", {class: "controls"},
+    boardToo ? h("button", {class: "btn", type: "button", "data-act": "board", text: L("Leaderboard", "Puan tablosu"), onclick: () => act("board")}) : null,
+    h("button", {class: boardToo ? "btn ghost" : "btn", type: "button", "data-act": "next", text: last ? L("Final ranking", "Final sıralaması") : L("Next question", "Sonraki soru"), onclick: () => act("next")}));
+}
+
+function hostReveal(){
+  const b = hostBar(), q = hst.quiz.questions[hst.qi], s = hst.stats || {answered: 0};
+  let answerLine = null, dist;
+  if (q.type === "choice"){
+    const max = Math.max(1, ...s.counts);
+    answerLine = h("p", {class: "answerbox"}, L("Answer: ", "Cevap: "), h("span", {class: "ok", text: LETTERS[q.correct] + " · " + q.options[q.correct]}));
+    dist = h("div", {class: "bars"}, q.options.map((o, i) => h("div", {class: "barrow" + (i === q.correct ? " ok" : "")},
+      h("span", {class: "name"}, h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: o})),
+      h("span", {class: "track"}, h("i", {style: `width:${100 * s.counts[i] / max}%`})),
+      h("span", {class: "c", text: fmtInt(s.counts[i])}))));
+  } else if (q.type === "text"){
+    const scored = q.accept.length > 0;
+    if (scored) answerLine = h("p", {class: "answerbox"}, L("Answer: ", "Cevap: "), h("span", {class: "ok", text: q.accept.join(" / ")}));
+    const groups = (s.groups || []).slice(0, 40);
+    dist = groups.length ? h("div", {class: "words"}, groups.map(g => h("span", {class: "word" + (g.correct ? " ok" : "")}, g.text, g.count > 1 ? h("small", {text: "×" + g.count}) : null)))
+      : h("p", {class: "muted", text: L("No answers.", "Cevap yok.")});
+  } else {
+    const unit = q.type === "percent" ? null : q.unit;
+    const fmtA = v => q.type === "percent" ? fmtPct(v) : fmtNum(v) + (unit ? " " + unit : "");
+    answerLine = h("p", {class: "answerbox"}, L("Answer: ", "Cevap: "), h("span", {class: "ok", text: fmtA(q.answer)}));
+    dist = h("div", null, histogram(q, s, hst.tolerance, fmtA),
+      h("p", {class: "muted", text: L(`${s.answered} answers`, `${s.answered} cevap`) + (s.avg != null ? " · " + L("average ", "ortalama ") + fmtA(Math.round(s.avg * 10) / 10) + " · " + L("median ", "medyan ") + fmtA(s.median) : "")}));
+  }
+  const gains = hst.closest ? hst.closest.map(c => ({name: c.name, gained: c.gained, extra: q.type === "percent" ? fmtPct(c.guess) : fmtNum(c.guess)}))
+    : hst.players.filter(p => p.gained > 0).sort((a, c) => c.gained - a.gained).slice(0, 5).map(p => ({name: p.name, gained: p.gained}));
+  const side = (q.type !== "text" || q.accept.length) ? h("div", {class: "card"},
+    h("p", {class: "lbl", text: hst.closest ? L("Closest guesses", "En yakın tahminler") : L("Points this round", "Bu turun puanları")}),
+    gains.length ? h("ol", {class: "podlist"}, gains.map(g => h("li", null, h("span", {class: "grow", text: g.name}), g.extra ? h("span", {class: "muted", text: g.extra}) : null, h("span", {class: "t", text: "+" + fmtInt(g.gained)}))))
+      : h("p", {class: "muted", text: L("Nobody scored on this one.", "Bu soruda kimse puan alamadı.")})) : null;
+  return {el: h("div", {class: "stage hq"}, b.bar, questionHead(q), answerLine,
+    h("div", {class: side ? "two" : ""}, h("div", {class: "card"}, dist), side),
+    q.note ? h("p", {class: "note", text: q.note}) : null,
+    nextButtons(true)),
+  update: b.update};
+}
+
+function histogram(q, s, tol, fmtA){
+  const c = q.answer, guesses = s.guesses || [];
+  let lo, hi;
+  if (q.type === "percent"){ lo = 0; hi = 100; }
+  else {
+    lo = c - 2 * tol; hi = c + 2 * tol;
+    const inside = guesses.filter(g => g >= c - 4 * tol && g <= c + 4 * tol);   // stretch to most guesses, but not to wild outliers
+    if (inside.length){ lo = Math.min(lo, Math.min(...inside)); hi = Math.max(hi, Math.max(...inside)); }
+    if (hi === lo){ lo -= 1; hi += 1; }
+  }
+  const NB = 20, bins = new Array(NB).fill(0);
+  let outside = 0;
+  guesses.forEach(g => { if (g < lo || g > hi){ outside++; return; } bins[Math.min(NB - 1, Math.floor((g - lo) / (hi - lo) * NB))]++; });
+  const max = Math.max(1, ...bins), pos = v => (100 * (v - lo) / (hi - lo));
+  const zl = Math.max(0, pos(c - tol)), zr = Math.min(100, pos(c + tol));
+  const hist = h("div", {class: "hist"},
+    h("div", {class: "zone", style: `left:${zl}%;width:${zr - zl}%`, title: L("scores points", "puan getiren aralık")}),
+    bins.map(n => h("div", {class: "bin", style: `height:${100 * n / max}%`, title: String(n)})),
+    h("div", {class: "mark", style: `left:${pos(c)}%`}, h("span", {text: "✓ " + fmtA(c)})),
+    s.avg != null && s.avg >= lo && s.avg <= hi ? h("div", {class: "mark avg", style: `left:${pos(s.avg)}%`}, h("span", {text: "⌀ " + fmtA(Math.round(s.avg * 10) / 10)})) : null);
+  return h("div", null, h("div", {class: "hist-wrap"}, hist),
+    h("div", {class: "axis"}, h("span", {text: fmtA(lo)}), h("span", {text: fmtA((lo + hi) / 2)}), h("span", {text: fmtA(hi)})),
+    outside ? h("p", {class: "help", text: L(`${outside} guesses outside this range`, `${outside} tahmin bu aralığın dışında`)}) : null);
+}
+
+function hostBoard(){
+  const b = hostBar(), top = hst.players.slice(0, 10);
+  return {el: h("div", {class: "stage"}, b.bar,
+    h("h1", {style: "font-size:2.2em", text: L("Leaderboard", "Puan tablosu")}),
+    h("p", {class: "muted", text: L(`After question ${hst.qi + 1} of ${hst.count}`, `${hst.count} sorudan ${hst.qi + 1}. soru sonrası`)}),
+    h("ol", {class: "board"}, top.map(p => h("li", null, h("span", {class: "r", text: p.rank + "."}), h("span", {class: "nm", text: p.name}),
+      h("span", {class: "g", text: p.gained ? "+" + fmtInt(p.gained) : ""}), h("span", {class: "t", text: fmtInt(p.total)})))),
+    hst.players.length > 10 ? h("p", {class: "muted", text: L(`…and ${hst.players.length - 10} more`, `…ve ${hst.players.length - 10} kişi daha`)}) : null,
+    nextButtons(false)),
+  update: b.update};
+}
+
+function hostFinal(){
+  const b = hostBar(), ps = hst.players;
+  const groups = [1, 2, 3].map(rank => ps.filter(p => p.rank === rank));
+  const col = (i, cls) => groups[i].length ? h("div", {class: "pod " + cls},
+    h("div", {class: "names", text: groups[i].map(p => p.name).join(", ")}),
+    h("div", {class: "pts", text: fmtInt(groups[i][0].total) + L(" points", " puan")}),
+    h("div", {class: "block"}, h("span", {text: String(i + 1)}))) : h("div");
+  return {el: h("div", {class: "stage"}, b.bar,
+    h("h1", {style: "font-size:2.4em;text-align:center", text: L("Final ranking", "Final sıralaması")}),
+    ps.length ? h("div", {class: "podium"}, col(1, "p2"), col(0, "p1"), col(2, "p3")) : h("p", {class: "muted", text: L("Nobody played.", "Kimse oynamadı.")}),
+    h("ol", {class: "fulllist card"}, ps.map(p => h("li", null, h("b", {class: "num", text: p.rank + "."}), h("span", {class: "nm", text: p.name}), h("span", {class: "t", text: fmtInt(p.total)})))),
+    h("div", {class: "controls"},
+      h("button", {class: "btn ghost", type: "button", "data-act": "close", text: L("Close the room and go back to the editor", "Odayı kapat, editöre dön"),
+        onclick: () => { if (confirm(L("Close the room? The ranking disappears from the players' phones.", "Oda kapatılsın mı? Sıralama oyuncuların telefonlarından kaybolur."))) act("close"); }}))),
+  update: b.update};
+}
+
+function drawPlayersDialog(){
+  let d = $("pdlg");
+  if (!playersOpen || !hst){ if (d) d.remove(); return; }
+  const close = () => { playersOpen = false; drawPlayersDialog(); };
+  if (!d){
+    d = h("div", {class: "dlg", id: "pdlg", role: "dialog", "aria-modal": "true", "aria-label": L("Players", "Oyuncular"), onclick: ev => { if (ev.target === d) close(); }});
+    d.addEventListener("keydown", ev => { if (ev.key === "Escape") close(); });
+    document.body.append(d);
+  }
+  const inQ = hst.phase === "question";
+  const list = hst.players.slice().sort((a, c) => a.name.localeCompare(c.name));
+  d.replaceChildren(h("div", {class: "card"},
+    h("div", {class: "row"}, h("h2", {class: "grow", text: L(`Players (${list.length})`, `Oyuncular (${list.length})`)}),
+      h("button", {class: "btn ghost small", type: "button", text: L("Close", "Kapat"), onclick: close})),
+    list.length ? h("ul", {class: "plist"}, list.map(p => h("li", null,
+      h("span", {class: "nm", text: p.name}),
+      inQ ? h("span", {class: p.answered ? "status saved" : "muted", text: p.answered ? L("answered", "cevapladı") : "…"}) : null,
+      h("span", {class: "num muted", text: fmtInt(p.total)}),
+      h("button", {class: "btn danger small", type: "button", text: L("Remove", "Çıkar"), onclick: () => kick(p)}))))
+      : h("p", {class: "muted", text: L("No players yet.", "Henüz oyuncu yok.")})));
+}
+
+/* ====================================================================== EDITOR */
+let draft = null, edErrors = null, serverOk = null;
+const TYPE_NAMES = () => ({choice: L("Multiple choice", "Çoktan seçmeli"), text: L("Text answer", "Yazılı cevap"), number: L("Number", "Sayı"), percent: L("Percentage", "Yüzde")});
+
+function blank(type){
+  if (type === "choice") return {type, text: "", options: ["", ""], correct: 0, note: ""};
+  if (type === "text") return {type, text: "", accept: [], note: ""};
+  if (type === "number") return {type, text: "", answer: "", unit: "", tolerance: "", note: ""};
+  return {type: "percent", text: "", answer: "", tolerance: "", note: ""};
+}
+function fromFile(obj){   // a quiz JSON (ours, or hand-written) -> editor draft
+  if (!obj || typeof obj !== "object" || !Array.isArray(obj.questions)) throw new Error(L("This file is not a quiz (no \"questions\" list).", "Bu dosya bir quiz değil (\"questions\" listesi yok)."));
+  const qs = obj.questions.slice(0, 100).map(q => {
+    const t = ["choice", "text", "number", "percent"].includes(q && q.type) ? q.type : "choice";
+    const b = blank(t);
+    b.text = String(q.text || ""); b.note = String(q.note || "");
+    if (t === "choice"){ b.options = Array.isArray(q.options) ? q.options.slice(0, 6).map(String) : ["", ""]; while (b.options.length < 2) b.options.push(""); b.correct = Number.isInteger(q.correct) && q.correct < b.options.length ? q.correct : 0; }
+    if (t === "text") b.accept = Array.isArray(q.accept) ? q.accept.map(String) : (typeof q.accept === "string" ? q.accept.split("\n") : []);
+    if (t === "number" || t === "percent"){ b.answer = q.answer == null ? "" : String(q.answer); b.tolerance = q.tolerance == null ? "" : String(q.tolerance); }
+    if (t === "number") b.unit = String(q.unit || "");
+    return b;
+  });
+  return {title: String(obj.title || ""), questions: qs};
+}
+function toFile(d){   // editor draft -> quiz JSON (numbers as numbers)
+  return {format: "calculating-love-quiz", version: 1, title: d.title, questions: d.questions.map(q => {
+    const o = {type: q.type, text: q.text.trim()};
+    if (q.type === "choice"){ o.options = q.options.map(s => s.trim()); o.correct = q.correct; }
+    if (q.type === "text") o.accept = q.accept.map(s => s.trim()).filter(Boolean);
+    if (q.type === "number" || q.type === "percent"){
+      const a = parseNum(q.answer); o.answer = a == null ? q.answer : a;
+      const t = parseNum(q.tolerance); if (String(q.tolerance).trim()) o.tolerance = t == null ? q.tolerance : t;
+    }
+    if (q.type === "number" && q.unit.trim()) o.unit = q.unit.trim();
+    if (q.note && q.note.trim()) o.note = q.note.trim();
+    return o;
+  })};
+}
+function validate(d){
+  const errs = {};
+  const e = (i, m) => { (errs[i] = errs[i] || []).push(m); };
+  if (!d.questions.length) errs.all = [L("Add at least one question.", "En az bir soru ekle.")];
+  d.questions.forEach((q, i) => {
+    if (!q.text.trim()) e(i, L("The question text is empty.", "Soru metni boş."));
+    if (q.text.length > 400) e(i, L("The question is longer than 400 characters.", "Soru 400 karakterden uzun."));
+    if (q.type === "choice"){
+      if (q.options.some(o => !o.trim())) e(i, L("Fill in every option (or remove the empty ones).", "Her seçeneği doldur (ya da boş olanları sil)."));
+      if (q.options.length < 2) e(i, L("At least 2 options.", "En az 2 seçenek."));
+    }
+    if (q.type === "number" || q.type === "percent"){
+      const a = parseNum(q.answer);
+      if (a == null) e(i, L("The correct answer must be a number.", "Doğru cevap bir sayı olmalı."));
+      else if (q.type === "percent" && (a < 0 || a > 100)) e(i, L("The correct answer must be between 0 and 100.", "Doğru cevap 0 ile 100 arasında olmalı."));
+      if (String(q.tolerance).trim()){ const t = parseNum(q.tolerance); if (t == null || t <= 0) e(i, L("The tolerance must be a number above 0 (or empty for the default).", "Tolerans 0'dan büyük bir sayı olmalı (varsayılan için boş bırak).")); }
+    }
+  });
+  return errs;
+}
+function saveDraft(){ store.set(K_DRAFT, draft); }
+async function loadSample(){
+  const r = await fetch(new URL("quiz/sample-quiz.json", location.href).href, {cache: "no-store"});
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return fromFile(await r.json());
+}
+async function checkServer(out){
+  out.textContent = L("Checking the quiz server…", "Quiz sunucusu kontrol ediliyor…"); out.className = "help";
+  try { const j = await call("health", undefined, 6000); serverOk = !!j.ok; }
+  catch (e){ serverOk = false; }
+  out.className = serverOk ? "help status saved" : "err";
+  out.textContent = serverOk ? L(`✓ Quiz server reachable: ${apiLabel()}`, `✓ Quiz sunucusuna ulaşılıyor: ${apiLabel()}`)
+    : L(`✗ Can't reach the quiz server at ${apiLabel()}. Check the address in js/quiz-config.js (or ?api=) and that the server is running.`,
+        `✗ ${apiLabel()} adresindeki quiz sunucusuna ulaşılamıyor. js/quiz-config.js içindeki adresi (ya da ?api=) ve sunucunun çalıştığını kontrol et.`);
+}
+
+async function renderEditor(){
+  stopLoop(); screenKey = "editor"; screenUpdate = null;
+  if (!draft){
+    draft = store.get(K_DRAFT);
+    if (!draft || !Array.isArray(draft.questions)){
+      try { draft = await loadSample(); saveDraft(); } catch (e){ draft = {title: "", questions: [blank("choice")]}; }
+    }
+  }
+  drawEditor();
+}
+function drawEditor(){
+  if (screenKey !== "editor") return;
+  const errs = edErrors || {};
+  const srv = h("p", {class: "help"});
+  const msg = hostMsg ? h("p", {class: "msg", role: "status", text: hostMsg}) : null; hostMsg = null;
+  const fileIn = h("input", {type: "file", accept: ".json,application/json", hidden: true});
+  fileIn.addEventListener("change", () => {
+    const f = fileIn.files && fileIn.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const d = fromFile(JSON.parse(String(rd.result)));
+        if (draft.questions.some(q => q.text.trim()) && !confirm(L("Replace the current questions with the imported quiz?", "Mevcut sorular içe aktarılan quizle değiştirilsin mi?"))) return;
+        draft = d; edErrors = null; saveDraft(); drawEditor();
+      } catch (e){ alert(L("Could not import: ", "İçe aktarılamadı: ") + (e && e.message || e)); }
+    };
+    rd.readAsText(f);
+    fileIn.value = "";
+  });
+  const title = h("input", {class: "field", id: "qtitle", maxlength: 120, value: draft.title, placeholder: L("e.g. Calculating Love quiz", "ör. Calculating Love quizi")});
+  title.addEventListener("input", () => { draft.title = title.value; saveDraft(); });
+
+  const cards = draft.questions.map((q, i) => questionCard(q, i, errs[i]));
+  const startBtn = h("button", {class: "btn", type: "button", id: "openroom", text: L("Open a room with this quiz", "Bu quizle oda aç")});
+  const startErr = h("p", {class: "err", role: "alert"});
+  startBtn.addEventListener("click", async () => {
+    edErrors = validate(draft);
+    if (Object.keys(edErrors).length){ drawEditor(); const first = document.querySelector(".qerr"); if (first) first.scrollIntoView({block: "center"});
+      const e2 = document.querySelector("#starterr"); if (e2) e2.textContent = L("Fix the marked questions first.", "Önce işaretli soruları düzelt."); return; }
+    edErrors = null; startBtn.disabled = true; startErr.textContent = "";
+    try {
+      const r = await call("create", {quiz: toFile(draft)}, 15000);
+      H = {api: API, room: r.room, key: r.key}; store.set(K_HOST, H);
+      hst = r.state; hv = r.state.v; screenKey = null;
+      render(); startHost();
+    } catch (e){ startErr.textContent = errText(e); startBtn.disabled = false; }
+  });
+  startErr.id = "starterr";
+  const addBar = h("div", {class: "row"}, h("span", {class: "muted", text: L("Add:", "Ekle:")}),
+    ["choice", "text", "number", "percent"].map(t => h("button", {class: "btn ghost small", type: "button", "data-add": t, text: "+ " + TYPE_NAMES()[t],
+      onclick: () => { draft.questions.push(blank(t)); saveDraft(); drawEditor(); const c = document.querySelectorAll(".qcard"); const last = c[c.length - 1]; if (last){ last.scrollIntoView({block: "center"}); const ta = last.querySelector("textarea"); if (ta) ta.focus(); } }})));
+  $("app").replaceChildren(h("div", {class: "ed"},
+    h("div", {class: "row"}, h("h1", {class: "grow", text: L("Quiz editor", "Quiz editörü")}),
+      h("a", {class: "linkish", href: pageURL({}), onclick: () => sess.del(K_ROLE), text: L("Join as a player instead", "Oyuncu olarak katıl")})),
+    msg,
+    h("p", {class: "muted", text: L("Questions are saved in this browser. Open a room to show a QR code; players join on their phones. No timers: you reveal each answer when you are ready.",
+      "Sorular bu tarayıcıda saklanır. Oda açınca bir QR kod çıkar; oyuncular telefonlarından katılır. Süre yok: her cevabı hazır olduğunda sen gösterirsin.")}),
+    srv,
+    h("div", {class: "row"},
+      h("button", {class: "btn ghost small", type: "button", id: "loadsample", text: L("Load the sample quiz", "Örnek quizi yükle"), onclick: async () => {
+        if (draft.questions.some(q => q.text.trim()) && !confirm(L("Replace the current questions with the sample?", "Mevcut sorular örnekle değiştirilsin mi?"))) return;
+        try { draft = await loadSample(); edErrors = null; saveDraft(); drawEditor(); } catch (e){ alert(L("Could not load the sample: ", "Örnek yüklenemedi: ") + e.message); } }}),
+      h("button", {class: "btn ghost small", type: "button", id: "import", text: L("Import JSON…", "JSON içe aktar…"), onclick: () => fileIn.click()}),
+      h("button", {class: "btn ghost small", type: "button", id: "export", text: L("Export JSON", "JSON dışa aktar"), onclick: exportDraft}),
+      h("button", {class: "btn ghost small", type: "button", text: L("Check server", "Sunucuyu kontrol et"), onclick: () => checkServer(srv)}),
+      fileIn),
+    h("div", null, h("label", {class: "lbl", for: "qtitle", text: L("Quiz title (optional)", "Quiz başlığı (isteğe bağlı)")}), title),
+    errs.all ? h("p", {class: "qerr", text: errs.all.join(" ")}) : null,
+    cards, addBar,
+    h("div", {class: "sticky row"}, startBtn, h("span", {class: "muted", text: L(`${draft.questions.length} questions`, `${draft.questions.length} soru`)}), startErr)));
+  checkServer(srv);
+}
+function exportDraft(){
+  const blob = new Blob([JSON.stringify(toFile(draft), null, 2) + "\n"], {type: "application/json"});
+  const a = h("a", {href: URL.createObjectURL(blob), download: (draft.title.trim() || "quiz").replace(/[^\w\-çğıöşüÇĞİÖŞÜ ]+/g, "").trim().replace(/\s+/g, "-") + ".json"});
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function questionCard(q, i, errs){
+  const n = draft.questions.length;
+  const set = (k, v) => { q[k] = v; saveDraft(); };
+  const sel = h("select", {"aria-label": L("Question type", "Soru türü")},
+    Object.entries(TYPE_NAMES()).map(([t, name]) => h("option", {value: t, selected: q.type === t, text: name})));
+  sel.addEventListener("change", () => {
+    const b = blank(sel.value); b.text = q.text; b.note = q.note;
+    draft.questions[i] = b; saveDraft(); drawEditor();
+  });
+  const move = d => { const j = i + d; const a = draft.questions; [a[i], a[j]] = [a[j], a[i]]; saveDraft(); drawEditor(); };
+  const head = h("div", {class: "qhead"}, h("span", {class: "n", text: (i + 1) + "."}), sel, h("span", {class: "grow"}),
+    h("button", {class: "ibtn", type: "button", title: L("Move up", "Yukarı taşı"), "aria-label": L("Move up", "Yukarı taşı"), "data-q": "up", disabled: i === 0, text: "↑", onclick: () => move(-1)}),
+    h("button", {class: "ibtn", type: "button", title: L("Move down", "Aşağı taşı"), "aria-label": L("Move down", "Aşağı taşı"), "data-q": "down", disabled: i === n - 1, text: "↓", onclick: () => move(1)}),
+    h("button", {class: "ibtn", type: "button", title: L("Delete", "Sil"), "aria-label": L("Delete question", "Soruyu sil"), "data-q": "del", text: "🗑",
+      onclick: () => { if (!q.text.trim() || confirm(L("Delete this question?", "Bu soru silinsin mi?"))){ draft.questions.splice(i, 1); saveDraft(); drawEditor(); } }}));
+  const id = "q" + i;
+  const text = h("textarea", {class: "field", id: id + "t", maxlength: 400, rows: 2, value: q.text, placeholder: L("The question", "Soru")});
+  text.addEventListener("input", () => set("text", text.value));
+  const field = (label, el, help) => h("div", null, h("label", {class: "lbl", for: el.id, text: label}), el, help ? h("p", {class: "help", style: "margin:4px 0 0", text: help}) : null);
+  const inp = (k, attrs) => { const e = h("input", Object.assign({class: "field", id: id + k, value: q[k] == null ? "" : q[k]}, attrs || {})); e.addEventListener("input", () => set(k, e.value)); return e; };
+  let body;
+  if (q.type === "choice"){
+    const rows = q.options.map((o, j) => {
+      const r = h("input", {type: "radio", name: id + "c", checked: q.correct === j, "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`), onchange: () => set("correct", j)});
+      const t = h("input", {class: "field", value: o, maxlength: 120, placeholder: L("Option ", "Seçenek ") + LETTERS[j], "aria-label": L("Option ", "Seçenek ") + LETTERS[j]});
+      t.addEventListener("input", () => { q.options[j] = t.value; saveDraft(); });
+      return h("div", {class: "optrow"}, h("span", {class: "opt-letter c" + j, text: LETTERS[j]}), r, t,
+        h("button", {class: "ibtn", type: "button", disabled: q.options.length <= 2, title: L("Remove option", "Seçeneği sil"), "aria-label": L("Remove option", "Seçeneği sil"), text: "✕",
+          onclick: () => { q.options.splice(j, 1); if (q.correct >= q.options.length || q.correct === j) q.correct = 0; else if (q.correct > j) q.correct--; saveDraft(); drawEditor(); }}));
+    });
+    body = h("div", {style: "display:flex;flex-direction:column;gap:8px"},
+      h("p", {class: "lbl", text: L("Options (tick the correct one)", "Seçenekler (doğruyu işaretle)")}), rows,
+      q.options.length < 6 ? h("button", {class: "btn ghost small", type: "button", style: "align-self:flex-start", text: L("+ Option", "+ Seçenek"), onclick: () => { q.options.push(""); saveDraft(); drawEditor(); }}) : null);
+  } else if (q.type === "text"){
+    const ta = h("textarea", {class: "field", id: id + "a", rows: 3, value: q.accept.join("\n"), placeholder: L("one accepted answer per line", "her satıra bir kabul edilen cevap")});
+    ta.addEventListener("input", () => set("accept", ta.value.split("\n")));
+    body = field(L("Accepted answers", "Kabul edilen cevaplar"), ta, L("One per line. Capitals, extra spaces and I/İ/ı don't matter. Leave empty for an open question: no points, the answers are shown on the screen.",
+      "Her satıra bir tane. Büyük/küçük harf, fazla boşluk ve I/İ/ı fark etmez. Açık soru için boş bırak: puan yok, cevaplar ekranda gösterilir."));
+  } else {
+    const pc = q.type === "percent";
+    body = h("div", {class: "grid3"},
+      field(L("Correct answer", "Doğru cevap") + (pc ? " (0–100)" : ""), inp("answer", {inputmode: "decimal"})),
+      pc ? h("div") : field(L("Unit (optional)", "Birim (isteğe bağlı)"), inp("unit", {maxlength: 20, placeholder: L("e.g. km", "ör. km")})),
+      field(L("Tolerance (optional)", "Tolerans (isteğe bağlı)"), inp("tolerance", {inputmode: "decimal", placeholder: pc ? "25" : L("half the answer", "cevabın yarısı")}),
+        L("Exact = 1000 points, falling to 0 at this distance from the answer.", "Tam isabet 1000 puan; cevaptan bu kadar uzakta 0'a iner.")));
+  }
+  const note = h("input", {class: "field", id: id + "n", maxlength: 400, value: q.note || "", placeholder: L("e.g. the source, shown with the answer", "ör. kaynak, cevapla birlikte gösterilir")});
+  note.addEventListener("input", () => set("note", note.value));
+  return h("section", {class: "card qcard", "aria-label": L("Question ", "Soru ") + (i + 1)}, head,
+    field(L("Question", "Soru"), text), body,
+    field(L("Note on the answer screen (optional)", "Cevap ekranında not (isteğe bağlı)"), note),
+    errs ? h("p", {class: "qerr", text: errs.join(" ")}) : null);
+}
+
+/* ====================================================================== boot */
+function render(){
+  if (role === "host"){ if (H && hst) renderHost(); }
+  else if (P && pst) renderPlayer();
+}
+function setupChrome(){
+  const lb = $("lang");
+  if (lb) lb.addEventListener("click", () => { if (HA.setLang) HA.setLang(isTR() ? "en" : "tr"); });
+  const tb = $("theme");
+  const paintTheme = () => { if (tb) tb.textContent = L("Theme", "Tema"); };
+  if (tb) tb.addEventListener("click", () => {
+    const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+    try { localStorage.setItem("hinge-theme", document.documentElement.dataset.theme); } catch (e) {}
+  });
+  const brand = () => { const b = $("brand"); if (b) b.firstChild.textContent = role === "host" ? L("Quiz · host ", "Quiz · yönetici ") : "Quiz "; };
+  if (HA.applyStatic) HA.applyStatic();
+  paintTheme(); brand();
+  if (HA.onLang) HA.onLang(() => { paintTheme(); brand(); document.title = "Quiz · Calculating Love";
+    if (screenKey === "editor") drawEditor(); else if (screenKey === "join") renderJoin($("jcode") ? $("jcode").value : null); else if (screenKey === "kicked") renderKicked(); else rerender(); });
+}
+function boot(){
+  setupApi(); pickRole(); setupChrome();
+  if (role === "host") hostBoot(); else playerBoot();
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+
+HA.quiz = {get api(){ return API; }, parseNum, joinLink: r => joinLink(r)};   // for tests and the console
+})();

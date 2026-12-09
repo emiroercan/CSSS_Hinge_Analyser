@@ -1,0 +1,60 @@
+{
+  "format": "calculating-love-quiz",
+  "version": 1,
+  "title": "Calculating Love · ÖRNEK quiz (düzenle!)",
+  "questions": [
+    {
+      "type": "percent",
+      "text": "Zhang & Yasseri'nin mobil flört verisinde konuşmaların yüzde kaçını erkekler başlatıyor?",
+      "answer": 79,
+      "note": "Zhang & Yasseri: konuşmaların %79'unu erkekler başlatıyor. (Örnek soru: düzenle ya da sil.)"
+    },
+    {
+      "type": "choice",
+      "text": "Aynı veride ilk mesajların ne kadarına cevap geliyor?",
+      "options": ["Yaklaşık %10'una", "Yaklaşık %25'ine", "Yaklaşık yarısına", "Yaklaşık %90'ına"],
+      "correct": 2,
+      "note": "Zhang & Yasseri: ilk mesajların yaklaşık yarısı cevap alıyor."
+    },
+    {
+      "type": "number",
+      "text": "Bruch & Newman: insanlar kendilerinden yüzde kaç daha \"arzu edilir\" kişilere mesaj atıyor?",
+      "answer": 25,
+      "unit": "%",
+      "tolerance": 20,
+      "note": "Bruch & Newman: insanlar kendilerinden yaklaşık %25 daha arzu edilir partnerlere yazıyor."
+    },
+    {
+      "type": "number",
+      "text": "Sekreter problemi: 100 aday arasından en iyisini seçmek için ilk kaç adayı (sadece bakıp) geçmelisin?",
+      "answer": 37,
+      "unit": "aday",
+      "note": "Optimal kural: ilk %37'yi (1/e) geç, sonra öncekilerin hepsinden iyi olan ilk adayı seç."
+    },
+    {
+      "type": "text",
+      "text": "\"İlk %37'yi geç, sonra öncekilerin hepsinden iyi olan ilk kişiyi seç\" kuralı hangi problemin çözümü?",
+      "accept": ["Sekreter problemi", "Sekreter", "Secretary problem", "Secretary"],
+      "note": "Sekreter problemi: ilk 1/e ≈ %37 geçilir."
+    },
+    {
+      "type": "percent",
+      "text": "Rosenfeld ve ark.: 2017'de tanışan heteroseksüel çiftlerin yüzde kaçı internette tanıştı?",
+      "answer": 39,
+      "note": "Rosenfeld ve ark.: 2017'de tanışan heteroseksüel çiftlerin yaklaşık %39'u internette tanıştı."
+    },
+    {
+      "type": "percent",
+      "text": "\"Biz şimdi neyiz?\" oyununda (standart kazançlar) karşı tarafın açılacağından en az yüzde kaç emin olmalısın ki açılmak mantıklı olsun?",
+      "answer": 86,
+      "tolerance": 20,
+      "note": "Standart kazançlarla eşik 6/7 ≈ %86: ancak bundan daha eminsen açıl."
+    },
+    {
+      "type": "text",
+      "text": "Açık soru (puansız): bir kelimeyle, iyi bir ilk mesaj nasıl olmalı?",
+      "accept": [],
+      "note": "Açık soru: puan yok, cevaplar ekranda."
+    }
+  ]
+}
