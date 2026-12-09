@@ -29,6 +29,7 @@
   const HA = window.HA = window.HA || {};
 
   const TR_MON = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+  const EN_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const LIKEBACK_WHY = 'yorumsuz like attıktan dakikalar sonra yazmaya başladın';
   const AUTO_WHY = "ilk mesaj bu like'tan 10 dakikadan kısa süre sonra geldi (otomatik zaman eşleşmesi)";
   const HISTORY_FIELDS = ['hinge_location', 'location_area_1_long', 'location_country_short', 'timezone_id', 'max_distance',
@@ -47,6 +48,13 @@
   const ISTANBUL = ('istanbul ist kadikoy besiktas taksim sishane galata karakoy uskudar levent sariyer cihangir nisantasi ' +
     'atasehir bagcilar kagithane celiktepe beyoglu fatih eminonu bogaz bosphorus marmaray metrobus vapur kuzguncuk balat ' +
     'beykoz kilyos mecidiyekoy maslak sisli bakirkoy yenikapi aksaray avcilar moda bebek').split(' ');
+
+  // Display texts baked into H are stable keys; the display side translates them with HA.dl(...)
+  if (HA.dlAdd) {
+    HA.dlAdd(LIKEBACK_WHY, 'started writing minutes after a comment-less like', LIKEBACK_WHY);
+    HA.dlAdd(AUTO_WHY, 'the first message came less than 10 minutes after this like (automatic time match)', AUTO_WHY);
+    HA.dlAdd('Voice prompt', 'Voice prompt', 'Sesli prompt');
+  }
 
   const arr = (x) => (Array.isArray(x) ? x : []);
   const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -71,8 +79,9 @@
     return v.replace(/"/g, '').trim() || null;
   }
 
-  function monthLabel(a, b) { // 'YYYY-MM-DD' x2 -> "May–Haz'25", "Ara'24–Oca'25", "May'25"
-    const ya = a.slice(2, 4), yb = b.slice(2, 4), ma = TR_MON[+a.slice(5, 7) - 1], mb = TR_MON[+b.slice(5, 7) - 1];
+  function monthLabel(a, b, MON) { // 'YYYY-MM-DD' x2 -> "May–Haz'25", "Ara'24–Oca'25", "May'25"
+    MON = MON || TR_MON;
+    const ya = a.slice(2, 4), yb = b.slice(2, 4), ma = MON[+a.slice(5, 7) - 1], mb = MON[+b.slice(5, 7) - 1];
     if (a.slice(0, 7) === b.slice(0, 7)) return ma + "'" + ya;
     if (ya === yb) return ma + '–' + mb + "'" + yb;
     return ma + "'" + ya + '–' + mb + "'" + yb;
@@ -106,7 +115,7 @@
       if (cut < 0) break;
       cl = cl.slice(0, best).concat([[a, cut], [cut, b]], cl.slice(best + 1));
     }
-    return cl.map(([a, b]) => [monthLabel(all[a], all[b - 1]), b < all.length ? all[b] : '9999']);
+    return cl.map(([a, b]) => [monthLabel(all[a], all[b - 1]), b < all.length ? all[b] : '9999', monthLabel(all[a], all[b - 1], EN_MON)]);
   }
 
   function hingeBuild(D, labels, opts) {

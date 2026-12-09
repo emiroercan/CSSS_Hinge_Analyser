@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inline every <link rel="stylesheet" href> and <script src> of index.html into one self-contained HTML file.
 
-Usage: python3 -I tools/bundle.py   ->  dist/CSSS_Hinge_Analyser.html
+Usage: python3 -I tools/bundle.py   ->  dist/Hinge_Analyser.html
 """
 import re
 from pathlib import Path
@@ -25,7 +25,7 @@ def js(m):
 
 html = re.sub(r'<link rel="stylesheet" href="([^"]+)">', css, html)
 html = re.sub(r'<script src="([^"]+)"></script>', js, html)
-out = ROOT / "dist" / "CSSS_Hinge_Analyser.html"
+out = ROOT / "dist" / "Hinge_Analyser.html"
 out.parent.mkdir(exist_ok=True)
 out.write_text(html, encoding="utf-8")
 print(f"wrote {out} ({out.stat().st_size // 1024} KB)")

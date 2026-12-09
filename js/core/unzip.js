@@ -11,7 +11,7 @@
     if (typeof Blob !== 'undefined' && src instanceof Blob) return src;
     if (src && typeof src.slice === 'function' && typeof src.arrayBuffer === 'function') return src; // Blob from other realm
     if (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) return new Blob([src]);
-    throw new Error('Unsupported zip source');
+    throw new Error(HA.L('Unsupported zip source', 'Bu zip kaynağı desteklenmiyor'));
   }
 
   async function readRange(blob, start, end) {
@@ -25,7 +25,7 @@
   const utf8 = new TextDecoder('utf-8');
 
   async function inflateRaw(bytes) {
-    if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot unzip (no DecompressionStream). Please use a recent Chrome, Firefox or Safari.');
+    if (typeof DecompressionStream === 'undefined') throw new Error(HA.L('This browser cannot unzip (no DecompressionStream). Please use a recent Chrome, Firefox or Safari.', 'Bu tarayıcı zip açamıyor (DecompressionStream yok). Güncel bir Chrome, Firefox ya da Safari kullan.'));
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
   }
@@ -33,7 +33,7 @@
   async function open(src) {
     const blob = toBlob(src);
     const size = blob.size;
-    if (size < 22) throw new Error('Not a zip file (too small)');
+    if (size < 22) throw new Error(HA.L('Not a zip file (too small)', 'Bu bir zip dosyası değil (çok küçük)'));
     // End of central directory: last 22 bytes + up to 64 KiB comment
     const tailStart = Math.max(0, size - 22 - 65535 - 20);
     const tail = await readRange(blob, tailStart, size);
@@ -41,7 +41,7 @@
     for (let i = tail.length - 22; i >= 0; i--) {
       if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 0x05 && tail[i + 3] === 0x06) { eocd = i; break; }
     }
-    if (eocd < 0) throw new Error('Not a zip file (no end-of-central-directory record)');
+    if (eocd < 0) throw new Error(HA.L('Not a zip file (no end-of-central-directory record)', 'Bu bir zip dosyası değil (merkezi dizin sonu kaydı yok)'));
     let count = u16(tail, eocd + 10);
     let cdSize = u32(tail, eocd + 12);
     let cdOffset = u32(tail, eocd + 16);
@@ -89,24 +89,24 @@
 
     async function dataRange(entry) {
       const lh = await readRange(blob, entry.offset, entry.offset + 30);
-      if (u32(lh, 0) !== 0x04034b50) throw new Error('Corrupt zip entry: ' + entry.name);
+      if (u32(lh, 0) !== 0x04034b50) throw new Error(HA.L('Corrupt zip entry: ', 'Bozuk zip girdisi: ') + entry.name);
       const start = entry.offset + 30 + u16(lh, 26) + u16(lh, 28);
       return [start, start + entry.csize];
     }
 
     async function bytes(name) {
       const entry = typeof name === 'string' ? byName.get(name) : name;
-      if (!entry) throw new Error('Not in zip: ' + name);
+      if (!entry) throw new Error(HA.L('Not in zip: ', 'Zip içinde yok: ') + name);
       const [s, t] = await dataRange(entry);
       const raw = await readRange(blob, s, t);
       if (entry.method === 0) return raw;
       if (entry.method === 8) return inflateRaw(raw);
-      throw new Error('Unsupported compression method ' + entry.method + ' for ' + entry.name);
+      throw new Error(HA.L('Unsupported compression method ' + entry.method + ' for ' + entry.name, 'Desteklenmeyen sıkıştırma yöntemi ' + entry.method + ': ' + entry.name));
     }
 
     async function blobOf(name, type) {
       const entry = typeof name === 'string' ? byName.get(name) : name;
-      if (!entry) throw new Error('Not in zip: ' + name);
+      if (!entry) throw new Error(HA.L('Not in zip: ', 'Zip içinde yok: ') + name);
       if (entry.method === 0) {
         const [s, t] = await dataRange(entry);
         return blob.slice(s, t, type || '');   // zero-copy for stored media

@@ -1,3 +1,4 @@
 test/emir-export.zip
 test/out/
 labels/emir-hand-labels.json
+labels/*.i18n.json

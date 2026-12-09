@@ -7,7 +7,7 @@
 # (real time, not virtual time — zip loading uses real async I/O), waits until the app is ready
 # (html.loaded, an error box, or the landing page if no src/demo), then screenshots.
 # Env: SHOT_FULL=1 captures the full scrollable page; SHOT_DUMP=1 also writes <out>.html (DOM);
-#      SHOT_PAGE=dist/CSSS_Hinge_Analyser.html shoots another page; SHOT_MOBILE=1 emulates an iPhone (dpr 2, touch, Safari UA);
+#      SHOT_PAGE=dist/Hinge_Analyser.html shoots another page; SHOT_MOBILE=1 emulates an iPhone (dpr 2, touch, Safari UA);
 #      SHOT_EVAL='<js>' runs in the page before the shot (e.g. "HA.ui.present(true)"); SHOT_WAIT=ms extra settle (600).
 # Console errors from the page are printed to stderr.
 set -euo pipefail

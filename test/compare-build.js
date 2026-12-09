@@ -18,7 +18,7 @@ const labelsPath = pos[1] || path.join(ROOT, 'labels/emir-hand-labels.json');
 const dataPath = pos[2] || path.join(os.homedir(), 'Documents/hinge-export/app/data.js');
 
 globalThis.window = globalThis;
-for (const f of ['unzip', 'csv', 'time', 'load'].map((n) => `js/core/${n}.js`).concat(['js/analysis/nlp.js', 'js/hinge-build.js'])) {
+for (const f of ['js/i18n.js'].concat(['unzip', 'csv', 'time', 'load'].map((n) => `js/core/${n}.js`), ['js/analysis/nlp.js', 'js/hinge-build.js'])) {
   vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { filename: f });
 }
 const HA = globalThis.HA;
@@ -73,7 +73,9 @@ function diff(a, b, p, out) {
     ['periods', '(missing)', JSON.stringify(H.periods), 'new field (was a constant in the old index.html)'],
   ];
   delete O.built; delete H.built; delete H.labelSource;
-  const oldPeriods = [["Brüksel", "2025-06-15"], ["Tem–Ara'25", "2026-01-01"], ["Oca–Şub'26", "2026-03-01"], ["May–Haz'26", "2026-07-01"], ["Tem–Eyl'26", "9999"]];
+  // the period labels are personal, so they are read from the first version's page instead of being repeated here
+  const oldPage = fs.readFileSync(path.join(path.dirname(dataPath), 'index.html'), 'utf8');
+  const oldPeriods = JSON.parse((oldPage.match(/const PERIODS = (\[\[.*?\]\]);/) || [])[1] || '[]');
   const periodsOk = JSON.stringify(H.periods) === JSON.stringify(oldPeriods);
   delete H.periods;
 

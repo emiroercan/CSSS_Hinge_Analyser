@@ -61,16 +61,29 @@
   }
 
   /* ------------------------------------------------------------------ small formatters */
-  const pc = (x, d) => (x == null || !isFinite(x)) ? '–' : (100 * x).toFixed(d == null ? 0 : d) + '%';
-  const pcs = (x) => (x == null || !isFinite(x)) ? '–' : (x > 0 && x < 0.001 ? '<0.1%' : (100 * x).toFixed(x < 0.01 ? 2 : 1) + '%');
-  const secs = (s) => (s == null || !isFinite(s)) ? '–' : s < 10 ? s.toFixed(1) + ' s' : s < 100 ? Math.round(s) + ' s' : (s / 60).toFixed(1) + ' min';
-  const pval = (p) => (p < 0.001 ? 'p < 0.001' : 'p = ' + p.toFixed(2));
-  const r1 = (x) => Math.round(x * 10) / 10;
-  const NICE = { app_http_requests: 'network requests', records_of_consent_history: 'consent records', match_skips: 'skips', match_likes: 'likes',
-    match_roses: 'roses', match_blocks: 'blocks / unmatches', chat_message: 'chat messages', chat_voice_note: 'voice notes', user: 'profile snapshots',
-    user_media: 'photos & videos', profile_prompt_answers: 'prompt answers', ccpa_report: 'disclosure rows', store_subscription_purchases: 'subscriptions',
-    store_boost_purchases: 'boosts', store_a_la_carte_purchases: 'à la carte purchases', email_notification_preferences: 'email preferences' };
-  const nice = (k) => NICE[k] || k.replace(/_/g, ' ');
+  const tt = (en, tr) => HA.L(en, tr);
+  const pc = (x, d) => (x == null || !isFinite(x)) ? '–' : HA.pct(100 * x, d == null ? 0 : d);
+  const pcs = (x) => (x == null || !isFinite(x)) ? '–' : (x > 0 && x < 0.001 ? tt('<0.1%', '<%0,1') : HA.pct(100 * x, x < 0.01 ? 2 : 1));
+  const secs = (s) => (s == null || !isFinite(s)) ? '–' : s < 10 ? HA.num(s, 1) + ' ' + tt('s', 'sn') : s < 100 ? Math.round(s) + ' ' + tt('s', 'sn') : HA.num(s / 60, 1) + ' ' + tt('min', 'dk');
+  const pval = (p) => (p < 0.001 ? tt('p < 0.001', 'p < 0,001') : 'p = ' + HA.num(p, 2));
+  const r1 = (x) => Math.round(x * 10) / 10;                       // numeric (chart values)
+  const r1s = (x) => { const v = r1(x); return HA.num(v, Number.isInteger(v) ? 0 : 1); }; // for display
+  const axisPct = (v) => HA.pct(v, Number.isInteger(v) ? 0 : 1);
+  const NICE = { app_http_requests: ['network requests', 'ağ istekleri'], records_of_consent_history: ['consent records', 'onay kayıtları'],
+    match_skips: ['skips', 'paslar'], match_likes: ['likes', "like'lar"], match_roses: ['roses', 'güller'],
+    match_blocks: ['blocks / unmatches', 'engeller / eşleşme bozmalar'], chat_message: ['chat messages', 'sohbet mesajları'],
+    chat_voice_note: ['voice notes', 'sesli mesajlar'], user: ['profile snapshots', 'profil kayıtları'],
+    user_media: ['photos & videos', 'fotoğraflar ve videolar'], profile_prompt_answers: ['prompt answers', 'prompt cevapları'],
+    ccpa_report: ['disclosure rows', 'beyan satırları'], store_subscription_purchases: ['subscriptions', 'abonelikler'],
+    store_boost_purchases: ['boosts', "boost'lar"], store_a_la_carte_purchases: ['à la carte purchases', 'tek seferlik satın alımlar'],
+    email_notification_preferences: ['email preferences', 'e-posta tercihleri'] };
+  const nice = (k) => (NICE[k] ? tt(NICE[k][0], NICE[k][1]) : k.replace(/_/g, ' '));
+  // labels that come from the analysis modules in English
+  const POS = { '1st': '1.', '2nd–5th': '2.–5.', '6th–20th': '6.–20.', '21st+': '21.+' };
+  const posLabel = (l) => (HA.lang === 'tr' && POS[l]) || l;
+  const KIND = { 'phone number': ['phone number', 'telefon numarası'], '@handle': ['@handle', '@kullanıcı adı'],
+    'WhatsApp / phone': ['WhatsApp / phone', 'WhatsApp / telefon'], 'Snapchat / other': ['Snapchat / other', 'Snapchat / diğer'] };
+  const kindLabel = (k) => (KIND[k] ? tt(KIND[k][0], KIND[k][1]) : k);
 
   /* ------------------------------------------------------------------ render */
   function render(ctx) {
@@ -80,7 +93,7 @@
     const h = ctx.helpers || {};
     const D = ctx.D;
     const esc = h.esc || ((s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
-    const fmt = h.fmt || ((n) => Number(n).toLocaleString('en-US'));
+    const fmt = h.fmt || ((n) => HA.fmt(n));
     const privacy = ctx.privacy || {};
     const NS = 'http://www.w3.org/2000/svg';
     const svg = h.svg || ((w, hh) => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 ' + w + ' ' + hh); s.setAttribute('width', '100%'); s.style.maxWidth = w + 'px'; s.style.display = 'block'; return s; });
@@ -89,10 +102,10 @@
     const hover = h.hover || (() => {});
 
     const head = document.createElement('div');
-    head.innerHTML = '<h2>Deep dive</h2>';
+    head.innerHTML = '<h2>' + tt('Deep dive', 'Derin analiz') + '</h2>';
     root.appendChild(head);
 
-    if (!D) { head.insertAdjacentHTML('beforeend', '<p class="note">No export loaded.</p>'); return; }
+    if (!D) { head.insertAdjacentHTML('beforeend', '<p class="note">' + tt('No export loaded.', 'Export yüklenmedi.') + '</p>'); return; }
     const A = analysis(D), B = A.B, N = A.N, X = A.X;
     const T = N && N.texting;
 
@@ -122,7 +135,7 @@
     }
     const tiles = (rows) => '<div class="tiles" style="margin-bottom:12px;grid-template-columns:repeat(auto-fit,minmax(118px,1fr))">' + rows.map((r) =>
       '<div class="tile"><div class="l">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + '</div>' + (r[2] ? '<div class="d">' + esc(r[2]) + '</div>' : '') + '</div>').join('') + '</div>';
-    const safe = (grid, title, fn) => { try { fn(); } catch (e) { stub(grid, title, 'Not enough data for this one.'); if (window.console) console.warn('extras:', title, e); } };
+    const safe = (grid, title, fn) => { try { fn(); } catch (e) { stub(grid, title, tt('Not enough data for this one.', 'Bunun için yeterli veri yok.')); if (window.console) console.warn('extras:', title, e); } };
     const legend = (items) => '<div class="legend">' + items.map((i) => '<span><i style="background:' + i[0] + '"></i>' + esc(i[1]) + '</span>').join('') + '</div>';
     const columnsOf = (body, data, o) => { const t = document.createElement('div'); body.appendChild(t); h.columns(t, data, o || {}); };
 
@@ -134,7 +147,7 @@
       const g = el('g', { class: 'grid' }, s);
       for (let i = 0; i <= 4; i++) {
         const v = top * i / 4, y = hh - B0 - (hh - B0 - T0) * i / 4;
-        el('line', { x1: L, x2: W - R, y1: y, y2: y }, g); txt(s, L - 6, y + 4, Math.round(v * 100) + '%', { 'text-anchor': 'end' });
+        el('line', { x1: L, x2: W - R, y1: y, y2: y }, g); txt(s, L - 6, y + 4, HA.pct(Math.round(v * 100), 0), { 'text-anchor': 'end' });
       }
       const band = (W - L - R) / bins.length, bw = Math.min(14, band / 2 - 2);
       bins.forEach((lab, i) => {
@@ -152,224 +165,245 @@
     const noSwipes = !B || B.empty;
 
     /* ================================================================== A. How you swipe */
-    const gA = group('A · How you swipe');
+    const gA = group(tt('A · How you swipe', 'A · Swipe alışkanlıkların'));
     if (noSwipes) {
-      stub(gA, 'Swiping', 'There are no swipes in this export, so there is nothing to analyse here.');
+      stub(gA, tt('Swiping', "Swipe'lar"), tt('There are no swipes in this export, so there is nothing to analyse here.', "Bu export'ta swipe yok, burada analiz edilecek bir şey yok."));
     } else {
       // (1) decision time
-      safe(gA, 'Decision time', () => {
-        const d = B.decision, kinds = [['Skip', d.skip], ['Plain like', d.plain], ['Like + comment', d.comment], ['Rose', d.rose]];
-        if (d.skip.n < 5) return stub(gA, 'Decision time', 'Not enough timed swipes yet.');
+      const tDec = tt('Decision time', 'Karar süresi');
+      safe(gA, tDec, () => {
+        const d = B.decision, kinds = [[tt('Skip', 'Pas'), d.skip], [tt('Plain like', 'Yorumsuz like'), d.plain], [tt('Like + comment', 'Yorumlu like'), d.comment], [tt('Rose', 'Gül'), d.rose]];
+        if (d.skip.n < 5) return stub(gA, tDec, tt('Not enough timed swipes yet.', 'Süresi ölçülebilen yeterli swipe yok.'));
         const med = (k) => (k.n >= 3 ? secs(k.median) : '–');
-        const body = card(gA, 'Decision time', '',
-          'Median seconds since your previous swipe in the same session (gap ≤ ' + B.sessions.gapMin + ' min). First swipes of a session and sub-second gaps are dropped.');
+        const body = card(gA, tDec, '',
+          tt('Median seconds since your previous swipe in the same session (gap ≤ ' + B.sessions.gapMin + ' min). First swipes of a session and sub-second gaps are dropped.',
+            'Aynı oturumdaki önceki swipe\'tan bu yana geçen sürenin medyanı, saniye (aralık ≤ ' + B.sessions.gapMin + ' dk). Oturumun ilk swipe\'ı ve bir saniyeden kısa aralıklar çıkarıldı.'));
         body.insertAdjacentHTML('beforeend', tiles(kinds.map(([n, k]) => [n, med(k), 'n = ' + fmt(k.n)])));
         const likes = [].concat(d.plain.values, d.comment.values, d.rose.values);
         if (likes.length >= 5) {
-          const edges = [0, 2, 4, 8, 16, 32, 64, 128, Infinity], labels = ['<2 s', '2–4', '4–8', '8–16', '16–32', '32–64', '64–128', '128+ s'];
+          const edges = [0, 2, 4, 8, 16, 32, 64, 128, Infinity], labels = [tt('<2 s', '<2 sn'), '2–4', '4–8', '8–16', '16–32', '32–64', '64–128', tt('128+ s', '128+ sn')];
           const share = (vals) => labels.map((_, i) => vals.filter((v) => v >= edges[i] && v < edges[i + 1]).length / (vals.length || 1));
-          body.insertAdjacentHTML('beforeend', legend([['var(--muted-series)', 'Skips'], ['var(--s1)', 'Likes']]));
-          dualHist(body, labels, share(d.skip.values), share(likes), 'var(--muted-series)', 'var(--s1)', 'Skips', 'Likes', 's');
+          body.insertAdjacentHTML('beforeend', legend([['var(--muted-series)', tt('Skips', 'Pas')], ['var(--s1)', tt('Likes', 'Like')]]));
+          dualHist(body, labels, share(d.skip.values), share(likes), 'var(--muted-series)', 'var(--s1)', tt('Skips', 'Pas'), tt('Likes', 'Like'), tt('s', 'sn'));
         }
       });
 
       // (2) pickier within a session
-      safe(gA, 'Like rate by position in a session', () => {
+      const tFat = tt('Like rate by position in a session', 'Oturum içindeki sıraya göre like oranı');
+      safe(gA, tFat, () => {
         const bins = (B.fatigue || []).filter((b) => b.n >= 30);
-        if (bins.length < 2) return stub(gA, 'Like rate by position in a session', 'Not enough long sessions.');
-        const body = card(gA, 'Like rate by position in a session', '',
-          'Session = swipes at most 10 minutes apart. Bins with n < 30 are left out; hover a bar for its 95% CI.');
-        columnsOf(body, bins.map((b) => ({ label: b.label, v: Math.round(b.p * 1000) / 10, tip: '<b>Swipes ' + esc(b.label) + '</b><br>' + pc(b.p, 1) + ' liked (95% ' + pc(b.lo) + '–' + pc(b.hi) + ')<br>n = ' + fmt(b.n) })),
-          { h: 200, yFmt: (v) => v + '%' });
+        if (bins.length < 2) return stub(gA, tFat, tt('Not enough long sessions.', 'Yeterince uzun oturum yok.'));
+        const body = card(gA, tFat, '',
+          tt('Session = swipes at most 10 minutes apart. Bins with n < 30 are left out; hover a bar for its 95% CI.', 'Oturum = en fazla 10 dakika arayla yapılan swipe\'lar. n < 30 olan gruplar çıkarıldı; %95 GA için çubuğun üstüne gel.'));
+        columnsOf(body, bins.map((b) => ({ label: b.label, v: Math.round(b.p * 1000) / 10, tip: '<b>' + tt('Swipes ', 'Swipe ') + esc(b.label) + '</b><br>' + pc(b.p, 1) + tt(' liked (95% ', ' like (%95 GA ') + pc(b.lo) + '–' + pc(b.hi) + ')<br>n = ' + fmt(b.n) })),
+          { h: 200, yFmt: axisPct });
       });
 
       // (3) hot hand
-      safe(gA, 'Hot hand', () => {
+      const tHot = tt('Hot hand', 'Sıcak el');
+      safe(gA, tHot, () => {
         const hh = B.hotHand;
-        if (!hh) return stub(gA, 'Hot hand', 'Not enough back-to-back swipes.');
-        const body = card(gA, 'Hot hand', '',
-          'Like rate on the swipe right after a like vs right after a skip, within sessions. Permutation test, ' + fmt(hh.reps) + ' shuffles of ' + fmt(hh.pairs) + ' pairs.');
+        if (!hh) return stub(gA, tHot, tt('Not enough back-to-back swipes.', 'Art arda yeterli swipe yok.'));
+        const body = card(gA, tHot, '',
+          tt('Like rate on the swipe right after a like vs right after a skip, within sessions. Permutation test, ' + fmt(hh.reps) + ' shuffles of ' + fmt(hh.pairs) + ' pairs.',
+            'Oturum içinde, like\'tan hemen sonraki swipe\'ın like oranı ile pastan hemen sonrakinin karşılaştırması. Permütasyon testi: ' + fmt(hh.pairs) + ' çift, ' + fmt(hh.reps) + ' karıştırma.'));
         body.insertAdjacentHTML('beforeend', '<div style="margin-bottom:8px"><span class="chip">' + esc(pval(hh.p)) + '</span></div>');
         columnsOf(body, [
-          { label: 'after a skip', v: Math.round(hh.afterSkip.p * 1000) / 10, color: 'var(--muted-series)', tip: '<b>After a skip</b><br>' + pc(hh.afterSkip.p, 1) + ' liked<br>n = ' + fmt(hh.afterSkip.n) },
-          { label: 'after a like', v: Math.round(hh.afterLike.p * 1000) / 10, color: 'var(--s1)', tip: '<b>After a like</b><br>' + pc(hh.afterLike.p, 1) + ' liked<br>n = ' + fmt(hh.afterLike.n) }],
-          { h: 180, yFmt: (v) => v + '%' });
+          { label: tt('after a skip', 'pastan sonra'), v: Math.round(hh.afterSkip.p * 1000) / 10, color: 'var(--muted-series)', tip: '<b>' + tt('After a skip', 'Pastan sonra') + '</b><br>' + pc(hh.afterSkip.p, 1) + tt(' liked', ' like') + '<br>n = ' + fmt(hh.afterSkip.n) },
+          { label: tt('after a like', 'like\'tan sonra'), v: Math.round(hh.afterLike.p * 1000) / 10, color: 'var(--s1)', tip: '<b>' + tt('After a like', 'Like\'tan sonra') + '</b><br>' + pc(hh.afterLike.p, 1) + tt(' liked', ' like') + '<br>n = ' + fmt(hh.afterLike.n) }],
+          { h: 180, yFmt: axisPct });
       });
 
       // (4) daily limit and paying (money toggle)
-      safe(gA, 'Likes per day', () => {
-        const ttl = 'Likes per day';
-        if (!privacy.money) return stub(gA, ttl, 'Hidden by your privacy settings (money).');
+      safe(gA, tt('Likes per day', 'Günlük like sayısı'), () => {
+        const ttl = tt('Likes per day', 'Günlük like sayısı');
+        if (!privacy.money) return stub(gA, ttl, tt('Hidden by your privacy settings (money).', 'Gizlilik ayarların nedeniyle gizlendi (para).'));
         const dly = B.daily, cap = dly && dly.cap, sub = dly && dly.subs;
-        if (!dly || !dly.hist.length) return stub(gA, ttl, 'Not enough days with likes.');
-        const body = card(gA, ttl, '', cap ? 'Days with at least one like. Highlighted: a value reached on several days and almost never exceeded, most likely the free daily limit.' : '');
+        if (!dly || !dly.hist.length) return stub(gA, ttl, tt('Not enough days with likes.', 'Like atılan gün yeterli değil.'));
+        const body = card(gA, ttl, '', cap ? tt('Days with at least one like. Highlighted: a value reached on several days and almost never exceeded, most likely the free daily limit.', 'En az bir like atılan günler. Vurgulu: birkaç günde ulaşılan ve neredeyse hiç aşılmayan değer, büyük olasılıkla ücretsiz günlük limit.') : '');
         if (sub && sub.paid.days >= 3 && sub.free.days >= 3) {
           body.insertAdjacentHTML('beforeend', tiles([
-            ['Subscribed', r1(sub.paid.likesPerDay) + ' likes/day', fmt(sub.paid.days) + ' days · like rate ' + pc(sub.paid.rate.p, 1)],
-            ['Free', r1(sub.free.likesPerDay) + ' likes/day', fmt(sub.free.days) + ' days · like rate ' + pc(sub.free.rate.p, 1)]]));
+            [tt('Subscribed', 'Abone'), r1s(sub.paid.likesPerDay) + tt(' likes/day', ' like/gün'), fmt(sub.paid.days) + tt(' days · like rate ', ' gün · like oranı ') + pc(sub.paid.rate.p, 1)],
+            [tt('Free', 'Ücretsiz'), r1s(sub.free.likesPerDay) + tt(' likes/day', ' like/gün'), fmt(sub.free.days) + tt(' days · like rate ', ' gün · like oranı ') + pc(sub.free.rate.p, 1)]]));
         }
         const byN = {}; dly.hist.forEach((x) => { byN[x.likes] = x.days; });
         const maxL = Math.max.apply(null, dly.hist.map((x) => x.likes)), data = [];
         for (let i = 1; i <= maxL; i++) data.push({ label: String(i), v: byN[i] || 0, color: cap && i === cap.value ? 'var(--s2)' : undefined,
-          tip: '<b>' + i + ' likes in a day</b><br>' + fmt(byN[i] || 0) + ' days' });
-        if (cap) body.insertAdjacentHTML('beforeend', legend([['var(--s1)', 'Days'], ['var(--s2)', 'Likely daily limit']]));
+          tip: '<b>' + tt(i + ' likes in a day', 'Günde ' + i + ' like') + '</b><br>' + fmt(byN[i] || 0) + tt(' days', ' gün') });
+        if (cap) body.insertAdjacentHTML('beforeend', legend([['var(--s1)', tt('Days', 'Gün')], ['var(--s2)', tt('Likely daily limit', 'Muhtemel günlük limit')]]));
         columnsOf(body, data, { h: 190, labelEvery: maxL > 20 ? 5 : maxL > 12 ? 2 : 1 });
       });
 
       // (5) 37% rule
-      safe(gA, 'The 37% rule', () => {
+      const t37 = tt('The 37% rule', '%37 kuralı');
+      safe(gA, t37, () => {
         const sp = B.stopping && B.stopping.sims && B.stopping.sims[0];
-        if (!sp || sp.N < 20) return stub(gA, 'The 37% rule', 'Too few profiles to illustrate it.');
-        const fd = h.fdate || ((x) => x);
-        const body = card(gA, 'The 37% rule', '',
-          'Secretary problem: pass on the first N/e options, then take the first one better than all before it. Illustration only: you never ranked these profiles. Simulated ' + fmt(sp.trials) + ' random orders.');
-        body.insertAdjacentHTML('beforeend', tiles([['Rule finds the best', pc(sp.successRule), ''], ['Random pick', pcs(sp.successRandom), '1 in ' + fmt(sp.N)]]));
+        if (!sp || sp.N < 20) return stub(gA, t37, tt('Too few profiles to illustrate it.', 'Bunu göstermek için profil sayısı çok az.'));
+        const fd = h.fdate || HA.fdate;
+        const body = card(gA, t37, '',
+          tt('Secretary problem: pass on the first N/e options, then take the first one better than all before it. Illustration only: you never ranked these profiles. Simulated ' + fmt(sp.trials) + ' random orders.',
+            'Sekreter problemi: ilk N/e seçeneği pas geç, sonra öncekilerin hepsinden iyi olan ilk seçeneği al. Sadece örnek: bu profilleri hiç sıralamadın. ' + fmt(sp.trials) + ' rastgele sıralama simüle edildi.'));
+        body.insertAdjacentHTML('beforeend', tiles([[tt('Rule finds the best', 'Kural en iyiyi bulur'), pc(sp.successRule), ''], [tt('Random pick', 'Rastgele seçim'), pcs(sp.successRandom), tt('1 in ', '1 / ') + fmt(sp.N)]]));
         const W = 560, s = svg(W, 52), x1 = 8 + (W - 16) * sp.k / sp.N;
         el('path', { d: 'M8,14h' + (x1 - 8) + 'v22h-' + (x1 - 8) + 'z', fill: 'var(--muted-series)' }, s);
         el('path', { d: 'M' + x1 + ',14h' + (W - 8 - x1) + 'v22h-' + (W - 8 - x1) + 'z', fill: 'var(--s1)' }, s);
-        txt(s, 8 + (x1 - 8) / 2, 30, 'look: first ' + fmt(sp.k), { 'text-anchor': 'middle', style: 'fill:#fff;font-size:12px' }).style.fill = '#0b0b0b';
-        txt(s, x1 + (W - 8 - x1) / 2, 30, 'then take the first better one', { 'text-anchor': 'middle' }).style.fill = '#fff';
+        txt(s, 8 + (x1 - 8) / 2, 30, tt('look: first ', 'bak: ilk ') + fmt(sp.k), { 'text-anchor': 'middle', style: 'fill:#fff;font-size:12px' }).style.fill = '#0b0b0b';
+        txt(s, x1 + (W - 8 - x1) / 2, 30, tt('then take the first better one', 'sonra daha iyi olan ilk seçeneği al'), { 'text-anchor': 'middle' }).style.fill = '#fff';
         txt(s, x1, 48, fd(sp.cutoffDate), { 'text-anchor': 'middle' });
         body.appendChild(s);
       });
     }
 
     /* ================================================================== B. How you write */
-    const gB = group('B · How you write');
+    const gB = group(tt('B · How you write', 'B · Nasıl yazıyorsun'));
     const hasMsgs = T && T.nText >= 5;
     if (!hasMsgs) {
-      stub(gB, 'Writing', 'There are too few chat messages in this export for these analyses.');
+      stub(gB, tt('Writing', 'Yazma'), tt('There are too few chat messages in this export for these analyses.', "Bu export'ta bu analizler için çok az sohbet mesajı var."));
     } else {
       // (6) vs the paper
-      safe(gB, 'You vs Zhang & Yasseri', () => {
-        const rows = [{ label: 'You · words per message', v: T.medianWords, color: 'var(--s1)' }, { label: 'Paper · words per message', v: 8, color: 'var(--muted-series)' }];
+      const tZY = tt('You vs Zhang & Yasseri', 'Sen ve Zhang & Yasseri');
+      safe(gB, tZY, () => {
+        const rows = [{ label: tt('You · words per message', 'Sen · mesaj başına kelime'), v: T.medianWords, color: 'var(--s1)' }, { label: tt('Paper · words per message', 'Makale · mesaj başına kelime'), v: 8, color: 'var(--muted-series)' }];
         if (T.medianPerChat != null && T.nChats >= 3) {
-          rows.push({ label: 'You · messages per chat', v: T.medianPerChat, color: 'var(--s1)' }, { label: 'Paper · per person', v: 4.5, color: 'var(--muted-series)', tip: '<b>Paper</b><br>median 4 (women) to 5 (men) per conversation' });
+          rows.push({ label: tt('You · messages per chat', 'Sen · sohbet başına mesaj'), v: T.medianPerChat, color: 'var(--s1)' }, { label: tt('Paper · per person', 'Makale · kişi başına'), v: 4.5, color: 'var(--muted-series)', tip: '<b>' + tt('Paper', 'Makale') + '</b><br>' + tt('median 4 (women) to 5 (men) per conversation', 'sohbet başına medyan 4 (kadın) ile 5 (erkek) arası') });
         }
-        const body = card(gB, 'You vs Zhang & Yasseri', '',
-          'Medians. Zhang & Yasseri (2016): about 2.1M conversations on another dating app. Your export holds only the messages you sent, so only your side is compared.');
+        const body = card(gB, tZY, '',
+          tt('Medians. Zhang & Yasseri (2016): about 2.1M conversations on another dating app. Your export holds only the messages you sent, so only your side is compared.',
+            'Medyanlar. Zhang & Yasseri (2016): başka bir flört uygulamasında yaklaşık 2,1 milyon sohbet. Export\'unda sadece senin gönderdiğin mesajlar var, o yüzden yalnızca senin tarafın karşılaştırılıyor.'));
         const t = document.createElement('div'); t.style.width = '520px'; t.style.maxWidth = '100%'; body.appendChild(t); h.hbars(t, rows);
       });
 
       // (7) effort over a conversation
-      safe(gB, 'Effort over a conversation', () => {
+      const tEff = tt('Words per message, by position in the chat', 'Mesaj başına kelime, sohbetteki sıraya göre');
+      safe(gB, tEff, () => {
         const bp = ((T.decay && T.decay.byPos) || []).filter((b) => b.n >= 10);
-        if (bp.length < 2) return stub(gB, 'Effort over a conversation', 'Not enough long chats.');
-        const body = card(gB, 'Words per message, by position in the chat', '', '');
-        columnsOf(body, bp.map((b) => ({ label: b.label, v: r1(b.mean), tip: '<b>' + esc(b.label) + ' message</b><br>' + r1(b.mean) + ' words on average<br>n = ' + fmt(b.n) })), { h: 190 });
+        if (bp.length < 2) return stub(gB, tt('Effort over a conversation', 'Sohbet boyunca çaba'), tt('Not enough long chats.', 'Yeterince uzun sohbet yok.'));
+        const body = card(gB, tEff, '', '');
+        columnsOf(body, bp.map((b) => ({ label: posLabel(b.label), v: r1(b.mean), tip: '<b>' + esc(posLabel(b.label)) + tt(' message', ' mesaj') + '</b><br>' + tt(r1s(b.mean) + ' words on average', 'ortalama ' + r1s(b.mean) + ' kelime') + '<br>n = ' + fmt(b.n) })), { h: 190 });
       });
 
       // (8) Turkish letters dropped
-      safe(gB, 'Turkish letters dropped', () => {
+      const tDia = tt('Turkish letters dropped (ç ğ ı ö ş ü)', 'Atlanan Türkçe harfler (ç ğ ı ö ş ü)');
+      safe(gB, tDia, () => {
         const dc = N.lang && N.lang.diacritics;
         if (!dc) return;
-        const sides = [['Like comments', dc.comments], ['Chats', dc.messages]].filter((s) => s[1] && s[1].need >= 10);
+        const sides = [['comments', tt('Like comments', 'Like yorumları'), dc.comments], ['chats', tt('Chats', 'Sohbetler'), dc.messages]].filter((s) => s[2] && s[2].need >= 10);
         if (!sides.length) return; // user writes (almost) no Turkish: skip
-        const body = card(gB, 'Turkish letters dropped (ç ğ ı ö ş ü)', '',
-          'Share of words that need a special letter but are typed in plain ASCII (cok, guzel). Dictionary-based, so approximate.');
-        columnsOf(body, sides.map((s) => ({ label: s[0], v: Math.round(s[1].rate * 100), color: s[0] === 'Chats' ? 'var(--s2)' : 'var(--s1)',
-          tip: '<b>' + esc(s[0]) + '</b><br>' + fmt(s[1].dropped) + ' of ' + fmt(s[1].need) + ' words' })), { h: 170, yFmt: (v) => v + '%' });
+        const body = card(gB, tDia, '',
+          tt('Share of words that need a special letter but are typed in plain ASCII (cok, guzel). Dictionary-based, so approximate.',
+            'Özel harf gereken ama düz ASCII yazılan kelimelerin payı (cok, guzel). Sözlük tabanlı, yani yaklaşık.'));
+        columnsOf(body, sides.map((s) => ({ label: s[1], v: Math.round(s[2].rate * 100), color: s[0] === 'chats' ? 'var(--s2)' : 'var(--s1)',
+          tip: '<b>' + esc(s[1]) + '</b><br>' + tt(fmt(s[2].dropped) + ' of ' + fmt(s[2].need) + ' words', fmt(s[2].need) + ' kelimeden ' + fmt(s[2].dropped) + ' tanesi') })), { h: 170, yFmt: axisPct });
       });
 
       // (9) last words
-      safe(gB, 'Last words', () => {
+      safe(gB, tt('Ending on a question', 'Soruyla biten sohbetler'), () => {
         const L = T.last;
         if (!L || L.nDead < 5) return;
         const lastQ = L.lastQLike, rate = L.lastQLikeRate, base = L.overallQLikeRate;
-        const body = card(gB, 'Ending on a question', '',
-          'Share of your messages that are questions (a question mark or a question word): the last message of chats quiet for 14+ days (n = ' + fmt(L.nDead) + ') vs all your messages.');
+        const body = card(gB, tt('Ending on a question', 'Soruyla biten sohbetler'), '',
+          tt('Share of your messages that are questions (a question mark or a question word): the last message of chats quiet for 14+ days (n = ' + fmt(L.nDead) + ') vs all your messages.',
+            'Mesajlarının soru olan payı (soru işareti ya da soru sözcüğü): 14+ gündür sessiz sohbetlerin son mesajı (n = ' + fmt(L.nDead) + ') ile tüm mesajların karşılaştırması.'));
         columnsOf(body, [
-          { label: 'last message of a chat', v: Math.round(rate * 1000) / 10, color: 'var(--s2)', tip: '<b>Last message you sent</b><br>' + fmt(lastQ) + ' of ' + fmt(L.nDead) + ' were questions' },
-          { label: 'any message', v: Math.round(base * 1000) / 10, color: 'var(--muted-series)', tip: '<b>All your messages</b><br>' + pc(base, 1) + ' are questions' }],
-          { h: 170, yFmt: (v) => v + '%' });
+          { label: tt('last message of a chat', 'sohbetin son mesajı'), v: Math.round(rate * 1000) / 10, color: 'var(--s2)', tip: '<b>' + tt('Last message you sent', 'Gönderdiğin son mesaj') + '</b><br>' + tt(fmt(lastQ) + ' of ' + fmt(L.nDead) + ' were questions', fmt(L.nDead) + ' mesajın ' + fmt(lastQ) + ' tanesi soruydu') },
+          { label: tt('any message', 'herhangi bir mesaj'), v: Math.round(base * 1000) / 10, color: 'var(--muted-series)', tip: '<b>' + tt('All your messages', 'Tüm mesajların') + '</b><br>' + tt(pc(base, 1) + ' are questions', pc(base, 1) + ' soru') }],
+          { h: 170, yFmt: axisPct });
       });
       // (10) moving off the app
-      safe(gB, 'Moving off the app', () => {
+      const tMov = tt('Moving off the app', 'Başka uygulamaya geçiş');
+      safe(gB, tMov, () => {
         const hd = T.handoff;
         if (!hd || !T.nChats) return;
-        if (!hd.nChats) return stub(gB, 'Moving off the app', 'No chat in this export moves to Instagram or a phone number.');
-        const body = card(gB, 'Moving off the app', '',
-          'A handle or phone number shared in the chat, detected by pattern. Zhang & Yasseri: numbers exchanged in 19% of mutual chats, around message 22–27.');
-        body.insertAdjacentHTML('beforeend', tiles([['Chats', fmt(hd.nChats), pc(hd.share) + ' of ' + fmt(T.nChats)], ['Median position', ordinal(Math.round(hd.medianPos)), 'of your messages'], ['In the last 2 messages', pc(hd.lastShare), '']]));
+        if (!hd.nChats) return stub(gB, tMov, tt('No chat in this export moves to Instagram or a phone number.', "Bu export'taki hiçbir sohbet Instagram'a ya da telefon numarasına geçmiyor."));
+        const body = card(gB, tMov, '',
+          tt('A handle or phone number shared in the chat, detected by pattern. Zhang & Yasseri: numbers exchanged in 19% of mutual chats, around message 22–27.',
+            'Sohbette paylaşılan kullanıcı adı ya da telefon numarası, kalıpla tespit edildi. Zhang & Yasseri: karşılıklı sohbetlerin %19\'unda numara paylaşılıyor, 22.–27. mesaj civarında.'));
+        body.insertAdjacentHTML('beforeend', tiles([[tt('Chats', 'Sohbet'), fmt(hd.nChats), pc(hd.share) + tt(' of ', ' · toplam ') + fmt(T.nChats)], [tt('Median position', 'Medyan sıra'), ordinal(Math.round(hd.medianPos)), tt('of your messages', 'mesajların arasında')], [tt('In the last 2 messages', 'Son 2 mesajda'), pc(hd.lastShare), '']]));
         const W = 560, s = svg(W, 64), L0 = 16, R0 = W - 16;
         el('line', { x1: L0, x2: R0, y1: 28, y2: 28, stroke: 'var(--line)', 'stroke-width': 2 }, s);
         hd.items.forEach((it, i) => {
           const c = el('circle', { cx: L0 + (R0 - L0) * Math.max(0, Math.min(1, it.rel)), cy: 28 + ((i % 3) - 1) * 9, r: 6, fill: 'var(--s1)', opacity: 0.8, stroke: 'var(--surface)', 'stroke-width': 1.5 }, s);
-          hover(c, '<b>Message ' + it.pos + ' of ' + it.total + '</b><br>' + esc(it.kind || ''));
+          hover(c, '<b>' + tt('Message ' + it.pos + ' of ' + it.total, 'Mesaj ' + it.pos + ' / ' + it.total) + '</b><br>' + esc(kindLabel(it.kind || '')));
         });
-        txt(s, L0, 58, 'start of chat'); txt(s, R0, 58, 'end of chat', { 'text-anchor': 'end' });
+        txt(s, L0, 58, tt('start of chat', 'sohbetin başı')); txt(s, R0, 58, tt('end of chat', 'sohbetin sonu'), { 'text-anchor': 'end' });
         body.appendChild(s);
       });
 
       // (11) machine vs hand labels
-      safe(gB, 'Machine vs hand labels', () => {
+      safe(gB, tt('Machine vs hand labels', 'Makine etiketi ve el etiketi'), () => {
         const V = validation(D, N, ctx.labels);
         if (!V || !V.n) return;
         const part = (k) => (V[k] && V[k].n ? V[k] : null);
-        const ts = [['Style', 'style'], ['Topic', 'topic'], ['Language', 'lang']].filter((x) => part(x[1]));
+        const ts = [[tt('Style', 'Tarz'), 'style'], [tt('Topic', 'Konu'), 'topic'], [tt('Language', 'Dil'), 'lang']].filter((x) => part(x[1]));
         const sty = part('style');
-        const body = card(gB, 'Machine vs hand labels', '',
-          'Rule-based classifier against your ' + fmt(V.n) + ' hand labels. Baseline = always guessing the most common hand label. Matrix: rows = your label, columns = the machine’s.');
-        body.insertAdjacentHTML('beforeend', tiles(ts.map(([name, k]) => [name, pc(V[k].acc), 'κ ' + (V[k].kappa == null ? '–' : V[k].kappa.toFixed(2)) + ' · baseline ' + pc(V[k].baseline && V[k].baseline.acc)])));
+        const body = card(gB, tt('Machine vs hand labels', 'Makine etiketi ve el etiketi'), '',
+          tt('Rule-based classifier against your ' + fmt(V.n) + ' hand labels. Baseline = always guessing the most common hand label. Matrix: rows = your label, columns = the machine’s.',
+            'Kural tabanlı sınıflandırıcı, senin ' + fmt(V.n) + ' el etiketine karşı. Taban = hep en yaygın el etiketini tahmin etmek. Matris: satırlar = senin etiketin, sütunlar = makinenin.'));
+        body.insertAdjacentHTML('beforeend', tiles(ts.map(([name, k]) => [name, pc(V[k].acc), 'κ ' + (V[k].kappa == null ? '–' : HA.num(V[k].kappa, 2)) + tt(' · baseline ', ' · taban ') + pc(V[k].baseline && V[k].baseline.acc)])));
         if (sty && sty.matrix) {
           const keys = sty.keys.filter((k, i) => sty.matrix[i].some((x) => x > 0) || sty.matrix.some((r) => r[i] > 0));
-          const idx = keys.map((k) => sty.keys.indexOf(k)), short = (HA.nlp && HA.nlp.STYLE_SHORT) || {};
+          const idx = keys.map((k) => sty.keys.indexOf(k)), short = HA.names('style');
+          // column heads: one-word forms, so nine of them fit side by side (the rows and the tooltips carry the full names)
+          const HEAD = { J: ['Joke', 'Espri'], Q: ['Question', 'Soru'], D: ['Date', 'Date'], C: ['Compl.', 'İltifat'], F: ['Fun fact', 'Fun fact'], S: ['About me', 'Kendinden'], O: ['Opinion', 'Fikir'], A: ['Answer', 'Cevap'], R: ['React.', 'Tepki'] };
           const wrap = document.createElement('div'); wrap.className = 'scrollx'; body.appendChild(wrap);
-          h.heatTable(wrap, keys.map((k) => short[k] || k), keys.map((k) => short[k] || k),
-            (i, j) => ({ v: sty.matrix[idx[i]][idx[j]], n: sty.matrix[idx[i]][idx[j]], tip: '<b>You: ' + esc(short[keys[i]] || keys[i]) + '</b><br>machine: ' + esc(short[keys[j]] || keys[j]) + '<br>' + sty.matrix[idx[i]][idx[j]] + ' comments' }),
-            { cw: 48, ch: 26, lw: 124 });
+          h.heatTable(wrap, keys.map((k) => short[k] || k), keys.map((k) => (HEAD[k] ? tt(HEAD[k][0], HEAD[k][1]) : short[k] || k)),
+            (i, j) => ({ v: sty.matrix[idx[i]][idx[j]], n: sty.matrix[idx[i]][idx[j]], tip: '<b>' + tt('You: ', 'Sen: ') + esc(short[keys[i]] || keys[i]) + '</b><br>' + tt('machine: ', 'makine: ') + esc(short[keys[j]] || keys[j]) + '<br>' + sty.matrix[idx[i]][idx[j]] + tt(' comments', ' yorum') }),
+            { cw: 46, ch: 26, lw: 140 });
         }
       });
     }
-    function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+    function ordinal(n) { return HA.ord(n); }
 
     /* ================================================================== C. What Hinge keeps */
-    const gC = group('C · What Hinge keeps');
+    const gC = group(tt('C · What Hinge keeps', "C · Hinge'in elinde ne var"));
 
     // (12) rows per table
-    safe(gC, 'Rows per table', () => {
+    safe(gC, tt('Rows in your export', "Export'undaki satırlar"), () => {
       const entries = Object.entries(D.counts || {}).filter((e) => e[1] > 0).sort((a, b) => b[1] - a[1]);
       if (!entries.length) return;
       const total = entries.reduce((s, e) => s + e[1], 0);
-      const body = card(gC, 'Rows in your export · ' + fmt(total), '', '');
+      const body = card(gC, tt('Rows in your export', "Export'undaki satırlar") + ' · ' + fmt(total), '', '');
       const t = document.createElement('div'); t.style.width = '520px'; t.style.maxWidth = '100%'; body.appendChild(t);
       h.hbars(t, entries.slice(0, 12).map((e) => ({ label: nice(e[0]), v: e[1] })), { color: 'var(--s3)' });
     });
 
     // (13) app activity
-    safe(gC, 'App activity', () => {
+    safe(gC, tt('App activity log', 'Uygulama etkinlik kaydı'), () => {
       if (!X.requests && !X.snapshots && !X.paywall) return;
-      const body = card(gC, 'App activity log', '', '');
+      const body = card(gC, tt('App activity log', 'Uygulama etkinlik kaydı'), '', '');
       const rows = [];
-      if (X.requests) rows.push(['Requests', fmt(X.requests)], ['Days active', fmt(X.days)], ['Active, no swipe', fmt(X.noSwipeDays), 'days'], ['Distinct IPs', fmt(X.ips)], ['IP switches', fmt(X.ipSwitches)]);
-      rows.push(['Paywall actions', fmt(X.paywall)], ['Profile snapshots', fmt(X.snapshots)]);
+      if (X.requests) rows.push([tt('Requests', 'İstek'), fmt(X.requests)], [tt('Days active', 'Aktif gün'), fmt(X.days)], [tt('Active, no swipe', 'Aktif, swipe yok'), fmt(X.noSwipeDays), tt('days', 'gün')], [tt('Distinct IPs', 'Farklı IP'), fmt(X.ips)], [tt('IP switches', 'IP değişimi'), fmt(X.ipSwitches)]);
+      rows.push([tt('Paywall actions', 'Paywall işlemi'), fmt(X.paywall)], [tt('Profile snapshots', 'Profil kaydı'), fmt(X.snapshots)]);
       body.insertAdjacentHTML('beforeend', tiles(rows));
     });
 
     // (14) disclosure gap
-    safe(gC, 'The disclosure gap', () => {
+    safe(gC, tt('The disclosure gap', 'Beyan açığı'), () => {
       const ds = X.disclosure, tot = ds.processed.length + ds.empty.length;
       if (!tot) return;
       const geo = ds.empty.some((n) => /geoloc/i.test(n)), net = ds.empty.some((n) => /network/i.test(n));
       const facts = [];
-      if (geo && X.locSnapshots) facts.push(fmt(X.locSnapshots) + ' profile snapshots with location fields');
-      if (net && X.requests) facts.push(fmt(X.requests) + ' network requests');
-      const what = [geo ? 'geolocation' : '', net ? 'network activity' : ''].filter(Boolean).join(' or ');
+      if (geo && X.locSnapshots) facts.push(tt(fmt(X.locSnapshots) + ' profile snapshots with location fields', 'konum alanları olan ' + fmt(X.locSnapshots) + ' profil kaydı'));
+      if (net && X.requests) facts.push(tt(fmt(X.requests) + ' network requests', fmt(X.requests) + ' ağ isteği'));
+      const what = [geo ? tt('geolocation', 'konum') : '', net ? tt('network activity', 'ağ etkinliği') : ''].filter(Boolean).join(tt(' or ', ' ya da '));
       const lead = facts.length
-        ? 'The disclosure lists nothing for ' + what + ', yet the export contains ' + facts.join(' and ') + '.'
-        : 'Hinge’s own disclosure declares ' + ds.processed.length + ' of ' + tot + ' data categories as processed and ' + ds.empty.length + ' as empty.';
-      const body = card(gC, 'The disclosure gap', esc(lead),
-        'The CCPA report in the export against the export itself. The two may define the categories differently: a question, not a verdict.');
-      body.insertAdjacentHTML('beforeend', tiles([['Declared processed', String(ds.processed.length), 'of ' + tot + ' categories'], ['Declared empty', String(ds.empty.length), '']]));
+        ? tt('The disclosure lists nothing for ' + what + ', yet the export contains ' + facts.join(' and ') + '.', 'Beyanda ' + what + ' için hiçbir şey listelenmemiş, ama export\'ta ' + facts.join(' ve ') + ' var.')
+        : tt('Hinge’s own disclosure declares ' + ds.processed.length + ' of ' + tot + ' data categories as processed and ' + ds.empty.length + ' as empty.',
+          'Hinge\'in kendi beyanında ' + tot + ' veri kategorisinin ' + ds.processed.length + ' tanesi işleniyor, ' + ds.empty.length + ' tanesi boş.');
+      const body = card(gC, tt('The disclosure gap', 'Beyan açığı'), esc(lead),
+        tt('The CCPA report in the export against the export itself. The two may define the categories differently: a question, not a verdict.',
+          'Export\'taki CCPA raporu ile export\'un kendisinin karşılaştırması. İkisi kategorileri farklı tanımlıyor olabilir: bu bir soru, hüküm değil.'));
+      body.insertAdjacentHTML('beforeend', tiles([[tt('Declared processed', 'İşlendiği beyan edilen'), String(ds.processed.length), tt('of ' + tot + ' categories', 'toplam ' + tot + ' kategori')], [tt('Declared empty', 'Boş beyan edilen'), String(ds.empty.length), '']]));
       if (ds.empty.length) body.insertAdjacentHTML('beforeend', '<div style="display:flex;flex-wrap:wrap;gap:6px">' + ds.empty.map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>');
     });
 
     // (15) what's missing
-    safe(gC, 'What the export leaves out', () => {
-      const body = card(gC, 'Not in the export', '',
-        'Bruch & Newman (2018) rank desirability from who contacts whom, which needs both sides of every exchange. It cannot be rebuilt from one person’s export.');
+    safe(gC, tt('Not in the export', "Export'ta olmayanlar"), () => {
+      const body = card(gC, tt('Not in the export', "Export'ta olmayanlar"), '',
+        tt('Bruch & Newman (2018) rank desirability from who contacts whom, which needs both sides of every exchange. It cannot be rebuilt from one person’s export.',
+          'Bruch & Newman (2018) çekiciliği kimin kime yazdığına bakarak sıralıyor; bunun için her yazışmanın iki tarafı da gerekir. Tek kişinin export\'undan yeniden kurulamaz.'));
       body.insertAdjacentHTML('beforeend', '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
-        ['Likes you received', 'Your match list', 'Their messages', 'Any desirability score'].map((x) => '<span class="chip">' + esc(x) + '</span>').join('') + '</div>');
+        [tt('Likes you received', "Sana gelen like'lar"), tt('Your match list', 'Eşleşme listen'), tt('Their messages', 'Karşı tarafın mesajları'), tt('Any desirability score', 'Herhangi bir çekicilik puanı')].map((x) => '<span class="chip">' + esc(x) + '</span>').join('') + '</div>');
     });
   }
 

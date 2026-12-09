@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob: data:">
 <meta name="referrer" content="no-referrer">
-<title>CSSS Hinge Analyser</title>
+<title>Hinge Analyser</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 20s-8-5-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z' fill='%235a3d8a'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -47,7 +47,7 @@ header.top{position:sticky;top:0;z-index:20;background:var(--surface);border-bot
 .brand{font:600 22px var(--serif);letter-spacing:-.01em}
 .brand small{font:400 13px var(--sans);color:var(--ink-3);margin-left:8px}
 nav.tabs{display:flex;gap:4px;flex-wrap:wrap}
-nav.tabs button{border:0;background:none;padding:7px 14px;border-radius:999px;cursor:pointer;color:var(--ink-2);font-weight:500}
+nav.tabs button{border:0;background:none;padding:7px 12px;border-radius:999px;cursor:pointer;color:var(--ink-2);font-weight:500}
 nav.tabs button.on{background:var(--accent);color:var(--surface)}
 nav.tabs button svg{display:none}
 nav.tabs .lbl-s{display:none}
@@ -173,6 +173,8 @@ table.t th{font-weight:500;color:var(--ink-3);font-size:12px}
 .pbtn.private{border-color:var(--ink);color:var(--ink)}
 .hdr-actions{margin-left:auto;display:flex;gap:8px;align-items:center}
 .hdr-actions .theme{margin-left:0}
+.lang{border:1px solid var(--line);background:none;border-radius:999px;padding:5px 10px;cursor:pointer;color:var(--ink-3);display:inline-flex;gap:7px;font-size:13px;font-weight:500;white-space:nowrap}
+.lang .on{color:var(--ink);font-weight:700}
 .banner{background:var(--surface-2);border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-2)}
 .banner .in{max-width:1240px;margin:0 auto;padding:7px 16px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .banner button{border:0;background:none;padding:0;color:var(--ink);font-weight:600;text-decoration:underline;cursor:pointer;font-size:13px}
@@ -295,61 +297,69 @@ html:not(.touch) .touch-only{display:none!important}
   #landing{padding:28px 16px calc(var(--tabbar) + 30px)}
   #landing h1{font-size:36px}
 }
-@media (max-width:400px){.brand{font-size:17px}}
+@media (max-width:480px){
+  .hdr-actions{gap:6px}
+  .lang{padding:5px 8px;gap:5px}
+  .theme{font-size:0;padding:5px 9px}
+  .theme::before{content:"☾";font-size:14px;line-height:1.35}
+}
+@media (max-width:400px){.brand{font-size:16px}}
+@media (max-width:380px){.pbtn .pl{display:none}}
 #v-styles.auto .tgt-only{display:none!important}
 </style>
 </head>
 <body>
 <header class="top"><div class="topin">
-  <div class="brand">CSSS Hinge Analyser<small id="range"></small></div>
+  <div class="brand">Hinge Analyser<small id="range"></small></div>
   <nav class="tabs" id="tabs">
-    <button data-v="profiles" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6 8-6s7 1.5 8 6"/></svg>Profiles</button>
-    <button data-v="chats"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="lbl-l">Matches &amp; chats</span><span class="lbl-s">Chats</span></button>
-    <button data-v="likes"><svg viewBox="0 0 24 24"><path d="M12 20s-8-5-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/></svg>Likes</button>
-    <button data-v="styles"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg><span class="lbl-l">Like styles</span><span class="lbl-s">Styles</span></button>
-    <button data-v="stats"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>Stats</button>
-    <button data-v="deep"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span class="lbl-l">Deep dive</span><span class="lbl-s">Deep</span></button>
+    <button data-v="profiles" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6 8-6s7 1.5 8 6"/></svg><span data-tr="Profil">Profiles</span></button>
+    <button data-v="chats"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="lbl-l" data-tr="Sohbetler">Matches &amp; chats</span><span class="lbl-s" data-tr="Sohbet">Chats</span></button>
+    <button data-v="likes"><svg viewBox="0 0 24 24"><path d="M12 20s-8-5-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/></svg><span data-tr="Like'lar">Likes</span></button>
+    <button data-v="styles"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg><span class="lbl-l" data-tr="Like tarzları">Like styles</span><span class="lbl-s" data-tr="Tarz">Styles</span></button>
+    <button data-v="stats"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span data-tr="İstatistik">Stats</span></button>
+    <button data-v="deep"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span class="lbl-l" data-tr="Derin analiz">Deep dive</span><span class="lbl-s" data-tr="Analiz">Deep</span></button>
   </nav>
   <div class="hdr-actions">
-    <button class="pbtn" id="pbtn" title="Privacy: what may appear on screen"></button>
-    <button class="theme" id="theme">Theme</button>
+    <button class="pbtn" id="pbtn" title="Privacy: what may appear on screen" data-tr-title="Gizlilik: ekranda neler görünebilir"></button>
+    <button class="lang" id="lang" aria-label="Language / Dil" title="Language / Dil"><span data-l="en">EN</span><span data-l="tr">TR</span></button>
+    <button class="theme" id="theme" data-tr="Tema">Theme</button>
   </div>
 </div>
-<div class="banner" id="banner" hidden><div class="in">Personal data is hidden — <button id="bshow">Show everything</button> · <button id="bchoose">Choose what to show</button></div></div>
+<div class="banner" id="banner" hidden><div class="in"><span data-tr="Kişisel veriler gizli">Personal data is hidden</span> — <button id="bshow" data-tr="Hepsini göster">Show everything</button> · <button id="bchoose" data-tr="Neyin görüneceğini seç">Choose what to show</button></div></div>
 </header>
 <div id="ppanel" hidden></div>
 
 <section id="landing">
-  <h1>CSSS Hinge Analyser</h1>
-  <p class="lede">Open your own Hinge data export and see it the way the app never shows it: every version of your profile, your chats, every like you sent, and your swipeflow.</p>
+  <h1>Hinge Analyser</h1>
+  <p class="lede" data-tr="Kendi Hinge export'unu aç ve uygulamanın sana hiç göstermediği haliyle gör: profilinin her sürümü, sohbetlerin, attığın her like ve swipeflow'un.">Open your own Hinge data export and see it the way the app never shows it: every version of your profile, your chats, every like you sent, and your swipeflow.</p>
   <div class="drop" id="drop">
-    <div class="dt">Your Hinge export</div>
-    <div class="ds"><span class="desktop-only">Drop the <b>.zip</b> here, or choose it.</span><span class="touch-only">Pick the <b>.zip</b> from Files / Downloads.</span> No need to unzip.</div>
+    <div class="dt" data-tr="Hinge export'un">Your Hinge export</div>
+    <div class="ds"><span class="desktop-only" data-tr="<b>.zip</b> dosyasını buraya bırak ya da seç.">Drop the <b>.zip</b> here, or choose it.</span><span class="touch-only" data-tr="<b>.zip</b> dosyasını Dosyalar / İndirilenler'den seç.">Pick the <b>.zip</b> from Files / Downloads.</span><span data-tr=" Zip'i açmana gerek yok."> No need to unzip.</span></div>
     <div class="btns">
-      <button class="pill" id="pick">Choose zip…</button>
-      <button class="pill ghost" id="demo">Try demo data</button>
+      <button class="pill" id="pick" data-tr="Zip seç…">Choose zip…</button>
+      <button class="pill ghost" id="demo" data-tr="Demo veriyle dene">Try demo data</button>
     </div>
     <input type="file" id="file" accept=".zip,.json,application/zip,application/x-zip-compressed,application/json,application/octet-stream" multiple hidden>
     <div class="progress" id="progress" hidden><div class="bar"><span></span></div><div class="progress-label"></div></div>
     <div id="error" hidden></div>
   </div>
-  <p class="safe"><b>Nothing is uploaded.</b> Your export is read inside this browser tab only. Close the tab and it's gone. Personal details start hidden; the lock button at the top lets you choose what to show.</p>
+  <p class="safe" data-tr="<b>Hiçbir şey yüklenmez.</b> Export'un yalnızca bu tarayıcı sekmesinde okunur; sekmeyi kapatınca gider. Kişisel bilgiler başta gizlidir; neyin görüneceğini üstteki kilit düğmesinden seçersin."><b>Nothing is uploaded.</b> Your export is read inside this browser tab only. Close the tab and it's gone. Personal details start hidden; the lock button at the top lets you choose what to show.</p>
   <div class="howto">
-    <h3>How to get your data</h3>
+    <h3 data-tr="Verini nasıl alırsın">How to get your data</h3>
     <ol>
-      <li>In the Hinge app: <b>Settings → Download My Data</b>, and request it.</li>
-      <li>It is not instant: Hinge emails you a download link, usually within a day or two.</li>
-      <li>Download the zip from that email<span class="touch-only"> (on a phone it lands in <b>Files</b> / <b>Downloads</b>)</span> and open it here.</li>
+      <li data-tr="Hinge uygulamasında <b>Settings → Download My Data</b> adımından verini iste.">In the Hinge app: <b>Settings → Download My Data</b>, and request it.</li>
+      <li data-tr="Hemen gelmez: Hinge indirme bağlantısını genelde bir iki gün içinde e-postayla yollar.">It is not instant: Hinge emails you a download link, usually within a day or two.</li>
+      <li data-tr="O e-postadaki zip'i indir<span class=&quot;touch-only&quot;> (telefonda <b>Dosyalar</b> / <b>İndirilenler</b> klasörüne düşer)</span> ve burada aç.">Download the zip from that email<span class="touch-only"> (on a phone it lands in <b>Files</b> / <b>Downloads</b>)</span> and open it here.</li>
     </ol>
-    <p class="note">Have a labels file (.json) for your like comments? Choose or drop it together with the zip.</p>
+    <p class="note" data-tr="Like yorumların için bir etiket dosyan (.json) varsa zip'le birlikte seç ya da bırak.">Have a labels file (.json) for your like comments? Choose or drop it together with the zip.</p>
   </div>
   <div class="qrbox desktop-only" id="qrbox"></div>
 </section>
 
 <main>
 <section class="view on" id="v-profiles">
-  <h2>Your profile, version by version</h2>
-  <p class="sub">Every time you edited your photos or prompts, a new version. The export logs uploads but not deletions, so older versions show the six most recent photos and three most recent prompts at that date. The latest version uses Hinge's own "active" flags and is exact.</p>
+  <h2 data-tr="Profilin, sürüm sürüm">Your profile, version by version</h2>
+  <p class="sub" data-tr="Fotoğraflarını ya da prompt'larını her değiştirdiğinde yeni bir sürüm. Export yüklemeleri kaydediyor ama silmeleri kaydetmiyor; bu yüzden eski sürümler o tarihteki en yeni altı fotoğrafı ve en yeni üç prompt'u gösterir. Son sürüm Hinge'in kendi “active” işaretlerine dayanır ve kesindir.">Every time you edited your photos or prompts, a new version. The export logs uploads but not deletions, so older versions show the six most recent photos and three most recent prompts at that date. The latest version uses Hinge's own "active" flags and is exact.</p>
   <div class="prof">
     <div class="eras" id="eras"></div>
     <div class="phone"><div class="screen" id="screen"></div></div>
@@ -358,14 +368,14 @@ html:not(.touch) .touch-only{display:none!important}
 </section>
 
 <section class="view" id="v-chats">
-  <h2>Matches &amp; chats</h2>
+  <h2 data-tr="Eşleşmeler ve sohbetler">Matches &amp; chats</h2>
   <p class="sub" id="chatsub"></p>
   <div id="matchesoff" hidden></div>
   <div class="chats" id="chatsgrid">
     <div class="listcol">
       <div class="tools">
-        <input id="q" placeholder="Search your messages…" autocomplete="off">
-        <select id="sort"><option value="date">Newest first</option><option value="old">Oldest first</option><option value="len">Most messages</option></select>
+        <input id="q" placeholder="Search your messages…" autocomplete="off" data-tr-placeholder="Mesajlarında ara…">
+        <select id="sort"><option value="date" data-tr="Önce en yeni">Newest first</option><option value="old" data-tr="Önce en eski">Oldest first</option><option value="len" data-tr="En çok mesaj">Most messages</option></select>
       </div>
       <div class="note" id="qcount" style="margin:-4px 0 8px"></div>
       <div class="mlist" id="mlist"></div>
@@ -375,65 +385,65 @@ html:not(.touch) .touch-only{display:none!important}
 </section>
 
 <section class="view" id="v-likes">
-  <h2>Likes, comments &amp; roses</h2>
-  <p class="sub">Every like you sent and what you wrote with it. The export doesn't say whose profile you liked, only when and what you said.</p>
+  <h2 data-tr="Like'lar, yorumlar ve güller">Likes, comments &amp; roses</h2>
+  <p class="sub" data-tr="Attığın her like ve yanına yazdığın şey. Export kimin profiline like attığını söylemiyor; yalnızca ne zaman ve ne yazdığını.">Every like you sent and what you wrote with it. The export doesn't say whose profile you liked, only when and what you said.</p>
   <div class="tiles" id="liketiles"></div>
   <div class="grid g2">
     <div class="card">
-      <h3>What you wrote</h3>
+      <h3 data-tr="Ne yazdın">What you wrote</h3>
       <div class="tools" style="margin-top:10px">
-        <input id="lq" placeholder="Search comments…" autocomplete="off">
-        <select id="lf"><option value="c">With a comment</option><option value="r">Roses only</option><option value="all">All likes</option></select>
+        <input id="lq" placeholder="Search comments…" autocomplete="off" data-tr-placeholder="Yorumlarda ara…">
+        <select id="lf"><option value="c" data-tr="Yorumlu">With a comment</option><option value="r" data-tr="Yalnızca güller">Roses only</option><option value="all" data-tr="Tüm like'lar">All likes</option></select>
       </div>
       <div class="note" id="lcount" style="margin-bottom:8px"></div>
       <div class="cmts" id="cmts"></div>
     </div>
     <div>
-      <div class="card" style="margin-bottom:16px"><h3>How often you added a comment</h3><p class="note">Share of likes per month that came with a comment</p><div id="c-cmtrate"></div></div>
-      <div class="card" style="margin-bottom:16px"><h3>Comment language</h3><p class="note" id="langnote">Labelled by hand, roses included</p><div id="c-lang"></div></div>
-      <div class="card"><h3>Comment length</h3><p class="note">Characters per comment</p><div id="c-clen"></div></div>
+      <div class="card" style="margin-bottom:16px"><h3 data-tr="Ne sıklıkla yorum ekledin">How often you added a comment</h3><p class="note" data-tr="Her ay like'larının yüzde kaçı yorumluydu">Share of likes per month that came with a comment</p><div id="c-cmtrate"></div></div>
+      <div class="card" style="margin-bottom:16px"><h3 data-tr="Yorum dili">Comment language</h3><p class="note" id="langnote">Labelled by hand, roses included</p><div id="c-lang"></div></div>
+      <div class="card"><h3 data-tr="Yorum uzunluğu">Comment length</h3><p class="note" data-tr="Yorum başına karakter">Characters per comment</p><div id="c-clen"></div></div>
     </div>
   </div>
 </section>
 
 <section class="view" id="v-styles">
-  <h2>Like'larının tarzı</h2>
+  <h2 data-tr="Like'larının tarzı">The style of your likes</h2>
   <p class="sub" id="stylesub"></p>
   <div class="tiles" id="sttiles"></div>
   <div class="grid g2" style="margin-bottom:16px">
-    <div class="card"><h3>Tarz</h3><p class="note">Nasıl yazdın</p><div id="c-style"></div></div>
-    <div class="card"><h3>Konu</h3><p class="note">Ne hakkında yazdın</p><div id="c-topic"></div></div>
+    <div class="card"><h3 data-tr="Tarz">Style</h3><p class="note" data-tr="Nasıl yazdın">How you wrote</p><div id="c-style"></div></div>
+    <div class="card"><h3 data-tr="Konu">Topic</h3><p class="note" data-tr="Ne hakkında yazdın">What you wrote about</p><div id="c-topic"></div></div>
   </div>
-  <div class="card" style="margin-bottom:16px"><h3>Tarz × konu</h3><p class="note">Yorum sayısı. Hücreye tıkla, o yorumlar listelensin.</p><div class="scrollx"><div id="c-stx"></div></div></div>
+  <div class="card" style="margin-bottom:16px"><h3 data-tr="Tarz × konu">Style × topic</h3><p class="note" data-tr="Yorum sayısı. Hücreye tıkla, o yorumlar listelensin.">Number of comments. Click a cell to list those comments.</p><div class="scrollx"><div id="c-stx"></div></div></div>
   <div class="grid g2" style="margin-bottom:16px">
-    <div class="card"><h3>Tarzın zamanla</h3><p class="note">Her dönemdeki yorumların yüzde kaçı o tarzda</p><div class="scrollx"><div id="c-sper"></div></div></div>
+    <div class="card"><h3 data-tr="Tarzın zamanla">Your style over time</h3><p class="note" data-tr="Her dönemdeki yorumların yüzde kaçı o tarzda">Share of each period's comments in that style</p><div class="scrollx"><div id="c-sper"></div></div></div>
     <div>
-      <div class="card tgt-only" style="margin-bottom:16px"><h3>Fotoğrafa mı, prompt'a mı?</h3><div id="c-target"></div><div id="targetnote" class="note"></div></div>
-      <div class="card"><h3>Nüanslar</h3><p class="note">Bir yorum birden fazla etiket alabilir</p><div id="tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"></div></div>
+      <div class="card tgt-only" style="margin-bottom:16px"><h3 data-tr="Fotoğrafa mı, prompt'a mı?">A photo or a prompt?</h3><div id="c-target"></div><div id="targetnote" class="note"></div></div>
+      <div class="card"><h3 data-tr="Nüanslar">Nuances</h3><p class="note" data-tr="Bir yorum birden fazla etiket alabilir">A comment can carry more than one tag</p><div id="tags" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"></div></div>
     </div>
   </div>
-  <div class="card" style="margin-bottom:16px"><h3>Tekrar kullandığın cümleler</h3><p class="note">Aynı lafı (ya da aynı fikri) birden çok profile yazdığın yerler</p><div id="reps" class="grid g3" style="margin-top:12px"></div></div>
+  <div class="card" style="margin-bottom:16px"><h3 data-tr="Tekrar kullandığın cümleler">Lines you reused</h3><p class="note" data-tr="Aynı lafı (ya da aynı fikri) birden çok profile yazdığın yerler">Where you wrote the same line (or the same idea) to more than one profile</p><div id="reps" class="grid g3" style="margin-top:12px"></div></div>
   <div class="card" style="margin-bottom:16px">
-    <h3>Hangi like'lar sohbete döndü?</h3>
+    <h3 data-tr="Hangi like'lar sohbete döndü?">Which likes turned into a chat?</h3>
     <p class="note" id="convintro"></p>
-    <label class="note" style="display:inline-flex;gap:6px;align-items:center;margin:8px 0 4px;cursor:pointer;min-height:32px"><input type="checkbox" id="convposs" checked> "Olası" eşleşmeleri de say</label>
+    <label class="note" style="display:inline-flex;gap:6px;align-items:center;margin:8px 0 4px;cursor:pointer;min-height:32px"><input type="checkbox" id="convposs" checked> <span data-tr="&quot;Olası&quot; eşleşmeleri de say">Count "possible" matches too</span></label>
     <div class="tiles" id="convtiles" style="margin-top:10px"></div>
     <div class="grid g2">
-      <div><h3 style="font-size:16px">Tarza göre</h3><div class="words" id="conv-s" style="margin-top:8px"></div></div>
-      <div><h3 style="font-size:16px">Konuya göre</h3><div class="words" id="conv-k" style="margin-top:8px"></div></div>
-      <div><div class="tgt-only" style="margin-bottom:16px"><h3 style="font-size:16px">Hedefe göre</h3><div class="words" id="conv-g" style="margin-top:8px"></div></div>
-           <h3 style="font-size:16px">Nüansa göre</h3><div class="words" id="conv-t" style="margin-top:8px"></div></div>
-      <div><h3 style="font-size:16px">Ne çıktı</h3><div id="convnote" class="note" style="font-size:14px;color:var(--ink-2)"></div></div>
+      <div><h3 style="font-size:16px" data-tr="Tarza göre">By style</h3><div class="words" id="conv-s" style="margin-top:8px"></div></div>
+      <div><h3 style="font-size:16px" data-tr="Konuya göre">By topic</h3><div class="words" id="conv-k" style="margin-top:8px"></div></div>
+      <div><div class="tgt-only" style="margin-bottom:16px"><h3 style="font-size:16px" data-tr="Hedefe göre">By target</h3><div class="words" id="conv-g" style="margin-top:8px"></div></div>
+           <h3 style="font-size:16px" data-tr="Nüansa göre">By nuance</h3><div class="words" id="conv-t" style="margin-top:8px"></div></div>
+      <div><h3 style="font-size:16px" data-tr="Ne çıktı">What came out</h3><div id="convnote" class="note" style="font-size:14px;color:var(--ink-2)"></div></div>
     </div>
-    <h3 style="font-size:16px;margin-top:20px">Eşleşmeler</h3>
+    <h3 style="font-size:16px;margin-top:20px" data-tr="Eşleşmeler">Matches</h3>
     <div class="cmts" id="convlist" style="margin-top:8px;max-height:640px"></div>
   </div>
   <div class="card">
-    <h3>Yorumlar</h3>
+    <h3 data-tr="Yorumlar">Comments</h3>
     <div class="tools" style="margin-top:10px">
-      <input id="sq" placeholder="Yorumlarda ara…" autocomplete="off">
+      <input id="sq" placeholder="Search comments…" data-tr-placeholder="Yorumlarda ara…" autocomplete="off">
       <select id="sfs"></select><select id="sft"></select><select id="sfg" class="tgt-only"></select><select id="sftag"></select>
-      <button id="sclear" class="chip" style="cursor:pointer">Filtreleri temizle</button>
+      <button id="sclear" class="chip" style="cursor:pointer" data-tr="Filtreleri temizle">Clear filters</button>
     </div>
     <div class="note" id="scount" style="margin-bottom:8px"></div>
     <div class="cmts" id="scmts" style="max-height:900px"></div>
@@ -441,7 +451,7 @@ html:not(.touch) .touch-only{display:none!important}
 </section>
 
 <section class="view" id="v-stats">
-  <h2>The numbers</h2>
+  <h2 data-tr="Rakamlar">The numbers</h2>
   <p class="sub" id="statsub"></p>
   <div class="tiles" id="tiles"></div>
   <div class="card" style="margin-bottom:16px">
@@ -449,32 +459,32 @@ html:not(.touch) .touch-only{display:none!important}
     <div class="scrollx"><div id="c-sankey"></div></div>
   </div>
   <div class="card" style="margin-bottom:16px">
-    <h3>Every day you swiped</h3><p class="note">Profiles you liked or skipped per day, in the local time of wherever you were</p>
+    <h3 data-tr="Gün gün swipe'ların">Every day you swiped</h3><p class="note" data-tr="Her gün like attığın ya da pas geçtiğin profiller; o an bulunduğun yerin saatiyle">Profiles you liked or skipped per day, in the local time of wherever you were</p>
     <div class="scrollx"><div id="c-cal"></div></div>
   </div>
   <div class="grid g2" style="margin-bottom:16px">
-    <div class="card"><h3>Likes and skips by month</h3><div class="legend"><span><i style="background:var(--s1)"></i>Likes</span><span><i style="background:var(--muted-series)"></i>Skips</span></div><div id="c-month"></div></div>
-    <div class="card"><h3>How picky you were</h3><p class="note">Like rate: likes ÷ (likes + skips), months with 20+ profiles seen</p><div id="c-rate"></div></div>
+    <div class="card"><h3 data-tr="Aylara göre like ve pas">Likes and skips by month</h3><div class="legend"><span><i style="background:var(--s1)"></i><span data-tr="Like">Likes</span></span><span><i style="background:var(--muted-series)"></i><span data-tr="Pas">Skips</span></span></div><div id="c-month"></div></div>
+    <div class="card"><h3 data-tr="Ne kadar seçiciydin">How picky you were</h3><p class="note" data-tr="Like oranı: like ÷ (like + pas); 20+ profil görülen aylar">Like rate: likes ÷ (likes + skips), months with 20+ profiles seen</p><div id="c-rate"></div></div>
   </div>
   <div class="grid g2" style="margin-bottom:16px">
-    <div class="card"><h3>When you swipe</h3><p class="note">Likes + skips by weekday and hour</p><div class="scrollx"><div id="c-heat"></div></div></div>
-    <div class="card"><h3>Swiping sessions</h3><p class="note">Swipes less than 10 minutes apart count as one session</p><div id="sess"></div></div>
+    <div class="card"><h3 data-tr="Swipe saatlerin">When you swipe</h3><p class="note" data-tr="Haftanın gününe ve saate göre like + pas">Likes + skips by weekday and hour</p><div class="scrollx"><div id="c-heat"></div></div></div>
+    <div class="card"><h3 data-tr="Swipe oturumları">Swiping sessions</h3><p class="note" data-tr="Arası 10 dakikadan kısa swipe'lar tek oturum sayılır">Swipes less than 10 minutes apart count as one session</p><div id="sess"></div></div>
   </div>
   <div class="grid g2" style="margin-bottom:16px">
-    <div class="card"><h3>Messages per conversation</h3><p class="note" id="convbarnote">In the order you matched. Click a bar to open the chat.</p><div id="c-conv"></div></div>
-    <div class="card"><h3>When you text</h3><p class="note">Messages you sent by hour of day</p><div id="c-hour"></div></div>
+    <div class="card"><h3 data-tr="Sohbet başına mesaj">Messages per conversation</h3><p class="note" id="convbarnote">In the order you matched. Click a bar to open the chat.</p><div id="c-conv"></div></div>
+    <div class="card"><h3 data-tr="Mesaj saatlerin">When you text</h3><p class="note" data-tr="Günün saatine göre gönderdiğin mesajlar">Messages you sent by hour of day</p><div id="c-hour"></div></div>
   </div>
   <div class="grid g3" style="margin-bottom:16px">
-    <div class="card"><h3>Your most used words</h3><p class="note">From messages and like comments, filler words removed</p><div class="words" id="words"></div></div>
-    <div class="card"><h3>Message language</h3><p class="note" id="mlangnote"></p><div id="c-mlang"></div><h3 style="margin-top:18px">Texting habits</h3><div id="habits"></div></div>
-    <div class="card"><h3>Where you swiped</h3><p class="note">Swipes by the city Hinge had you in</p><div id="c-city"></div></div>
+    <div class="card"><h3 data-tr="En çok kullandığın kelimeler">Your most used words</h3><p class="note" data-tr="Mesajlardan ve like yorumlarından; dolgu kelimeler çıkarıldı">From messages and like comments, filler words removed</p><div class="words" id="words"></div></div>
+    <div class="card"><h3 data-tr="Mesaj dili">Message language</h3><p class="note" id="mlangnote"></p><div id="c-mlang"></div><h3 style="margin-top:18px" data-tr="Mesajlaşma alışkanlıkların">Texting habits</h3><div id="habits"></div></div>
+    <div class="card"><h3 data-tr="Swipe'ların nerede">Where you swiped</h3><p class="note" data-tr="Hinge'in seni gördüğü şehre göre swipe'lar">Swipes by the city Hinge had you in</p><div id="c-city"></div></div>
   </div>
   <div class="grid g2" style="margin-bottom:16px">
-    <div class="card"><h3>Who you were looking for</h3><p class="note">Your age preference over time (shaded band), from the settings history</p><div id="c-age"></div><div id="prefnotes" class="note"></div></div>
-    <div class="card"><h3>Where Hinge thought you were</h3><div id="travel"></div></div>
+    <div class="card"><h3 data-tr="Kimi arıyordun">Who you were looking for</h3><p class="note" data-tr="Yaş tercihin zaman içinde (gölgeli bant); ayar geçmişinden">Your age preference over time (shaded band), from the settings history</p><div id="c-age"></div><div id="prefnotes" class="note"></div></div>
+    <div class="card"><h3 data-tr="Hinge seni nerede sanıyordu">Where Hinge thought you were</h3><div id="travel"></div></div>
   </div>
   <div class="grid" style="margin-bottom:16px">
-    <div class="card"><h3>App activity</h3><p class="note">Days the app talked to Hinge's servers (log only covers the last 12 months)</p><div class="scrollx"><div id="c-req"></div></div><div id="consent" class="note" style="margin-top:8px"></div></div>
+    <div class="card"><h3 data-tr="Uygulama etkinliği">App activity</h3><p class="note" data-tr="Uygulamanın Hinge sunucularıyla konuştuğu günler (kayıt yalnızca son 12 ayı kapsar)">Days the app talked to Hinge's servers (log only covers the last 12 months)</p><div class="scrollx"><div id="c-req"></div></div><div id="consent" class="note" style="margin-top:8px"></div></div>
   </div>
 </section>
 
@@ -483,14 +493,15 @@ html:not(.touch) .touch-only{display:none!important}
 </section>
 </main>
 <footer class="foot">
-  <span>Read in this tab only · nothing is uploaded</span>
-  <button id="loadlabels">Load labels file…</button>
-  <button id="another">Open another export</button>
+  <span data-tr="Yalnızca bu sekmede okunur · hiçbir şey yüklenmez">Read in this tab only · nothing is uploaded</span>
+  <button id="loadlabels" data-tr="Etiket dosyası yükle…">Load labels file…</button>
+  <button id="another" data-tr="Başka bir export aç">Open another export</button>
   <input type="file" id="labelsfile" accept=".json,application/json" hidden>
 </footer>
 <div id="tip"></div>
 <div id="fsback" hidden></div>
 
+<script src="js/i18n.js"></script>
 <script src="js/core/qr.js"></script>
 <script src="js/core/unzip.js"></script>
 <script src="js/core/csv.js"></script>

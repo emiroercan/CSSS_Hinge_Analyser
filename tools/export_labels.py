@@ -8,7 +8,8 @@ The output contains Emir's own text prefixes (text40) and is gitignored.
 Besides the English fields used by js/analysis/nlp.js (style, target, topic, lang, tags, repeat, chat, chatConf), every
 item carries `ui` = the first version's Turkish values {lang, tags, conf ("kesin"/"olası"), why}, and the top level
 carries `repeats` [{name, ms:[...]}] and `periods` [[label, endDateExclusive], ...], so that js/hinge-build.js can
-rebuild the first version's data.js exactly.
+rebuild the first version's data.js exactly. If labels/emir-hand-labels.i18n.json exists it is copied in as `i18n`
+(English names for the hand-made tags and periods, used by the app's language toggle).
 """
 import csv, json, sys, importlib.util
 from pathlib import Path
@@ -101,6 +102,11 @@ out = {"source": "hand", "author": "Emir", "version": 2,
        # hand-picked groups of reused lines, in like_classes.py order; members as like/rose timestamps (UTC epoch ms)
        "repeats": [{"name": name, "ms": [items[i]["ms"] for i in idxs]} for name, idxs in lc.REPEATS.items()],
        "periods": PERIODS}
+# optional translations of the hand-made tag and period names, kept next to the output (also gitignored):
+# labels/emir-hand-labels.i18n.json = {"en": {"<label as written above>": "<English>"}, "tr": {...}}; the app reads `i18n`.
+I18N = OUT.with_suffix(".i18n.json")
+if I18N.exists():
+    out["i18n"] = json.loads(I18N.read_text(encoding="utf-8"))
 OUT.parent.mkdir(exist_ok=True)
 OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 print(f"{len(items)} items -> {OUT}")

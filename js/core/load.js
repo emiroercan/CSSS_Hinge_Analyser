@@ -326,7 +326,7 @@
     const t = {}, counts = {};
     let i = 0;
     for (const [name, p] of tableFiles) {
-      onProgress((i++ / tableFiles.length) * 0.8, 'Reading ' + name);
+      onProgress((i++ / tableFiles.length) * 0.8, HA.L('Reading ', 'Okunuyor: ') + name);
       const text = await src.text(p);
       if (/^selfie_verification_image/.test(name)) { // count only, never keep image bytes
         counts[name] = HA.csv.parse(text || '').length;
@@ -401,25 +401,25 @@
     let D;
     if (hasCsv) {
       const { t, counts } = await loadCsvTables(src, onProgress);
-      onProgress(0.85, 'Building timeline');
+      onProgress(0.85, HA.L('Building timeline', 'Zaman çizelgesi kuruluyor'));
       await tick();
       D = assemble(t, src, { counts });
     } else if (hasLegacy) {
-      onProgress(0.3, 'Reading legacy JSON export');
+      onProgress(0.3, HA.L('Reading legacy JSON export', 'Eski JSON export okunuyor'));
       const { t, extra } = await loadLegacy(src);
       D = assemble(t, src, extra);
     } else {
-      throw new Error("This doesn't look like a Hinge export: no match_likes/, user/ or matches.json inside.");
+      throw new Error(HA.L("This doesn't look like a Hinge export: no match_likes/, user/ or matches.json inside.", "Bu bir Hinge export'una benzemiyor: içinde match_likes/, user/ ya da matches.json yok."));
     }
-    onProgress(1, 'Done');
+    onProgress(1, HA.L('Done', 'Bitti'));
     return D;
   }
 
   async function fromZip(file, opts) {
     const onProgress = (opts && opts.onProgress) || (() => {});
-    onProgress(0, 'Opening zip');
+    onProgress(0, HA.L('Opening zip', 'Zip açılıyor'));
     let src;
-    try { src = await zipSource(file); } catch (e) { throw new Error('Could not open the zip: ' + e.message); }
+    try { src = await zipSource(file); } catch (e) { throw new Error(HA.L('Could not open the zip: ', 'Zip açılamadı: ') + e.message); }
     return fromSource(src, opts);
   }
 

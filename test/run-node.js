@@ -36,7 +36,7 @@ globalThis.localStorage = {
 if (!globalThis.location) globalThis.location = { search: '', protocol: 'file:', href: 'file:///' };
 
 const CORE = ['unzip', 'csv', 'time', 'load', 'privacy', 'demo'];
-const files = CORE.map((n) => path.join(ROOT, 'js/core', n + '.js'));
+const files = [path.join(ROOT, 'js/i18n.js')].concat(CORE.map((n) => path.join(ROOT, 'js/core', n + '.js')));
 const analysisDir = path.join(ROOT, 'js/analysis');
 if (fs.existsSync(analysisDir)) {
   for (const f of fs.readdirSync(analysisDir).sort()) if (f.endsWith('.js')) files.push(path.join(analysisDir, f));

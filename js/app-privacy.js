@@ -5,22 +5,27 @@
 (function () {
   const HA = window.HA = window.HA || {};
   const KEYS = ['identity', 'photos', 'prompts', 'likeText', 'messages', 'matches', 'places', 'money'];
-  const LABELS = {
-    identity: ['Personal info', 'name, age, height, job, school, hometown, gender, device'],
-    photos: ['Photos', 'your profile photos and videos'],
-    prompts: ['Prompt answers', 'the questions always stay'],
-    likeText: ['Like comments', 'what you wrote with likes and roses'],
-    messages: ['Messages', 'chat text, previews and voice notes'],
-    matches: ['Per-match detail', 'chat list, single chats, match numbers'],
-    places: ['Places', 'cities, locations, countries, distance, travel'],
-    money: ['Money', 'what you paid (Deep dive)'],
+  // [English, Turkish] pairs; LABELS[k] and PRESETS[k].label / .hint read the current language on every access
+  const L = (pair) => HA.L(pair[0], pair[1]);
+  const LABEL_TEXT = {
+    identity: [['Personal info', 'Kişisel bilgiler'], ['name, age, height, job, school, hometown, gender, device', 'ad, yaş, boy, iş, okul, memleket, cinsiyet, cihaz']],
+    photos: [['Photos', 'Fotoğraflar'], ['your profile photos and videos', 'profil fotoğrafların ve videoların']],
+    prompts: [['Prompt answers', 'Prompt cevapları'], ['the questions always stay', 'sorular hep görünür']],
+    likeText: [['Like comments', 'Like yorumları'], ['what you wrote with likes and roses', "like'larla ve güllerle yazdıkların"]],
+    messages: [['Messages', 'Mesajlar'], ['chat text, previews and voice notes', 'sohbet metni, önizlemeler ve sesli mesajlar']],
+    matches: [['Per-match detail', 'Eşleşme detayı'], ['chat list, single chats, match numbers', 'sohbet listesi, tek tek sohbetler, eşleşme numaraları']],
+    places: [['Places', 'Yerler'], ['cities, locations, countries, distance, travel', 'şehirler, konumlar, ülkeler, mesafe, seyahat']],
+    money: [['Money', 'Para'], ['what you paid (Deep dive)', 'ne ödediğin (Derin analiz)']],
   };
+  const LABELS = {};
+  KEYS.forEach((k) => Object.defineProperty(LABELS, k, { enumerable: true, get: () => LABEL_TEXT[k].map(L) }));
   const all = (v) => Object.fromEntries(KEYS.map((k) => [k, v]));
+  const preset = (label, hint, state) => ({ get label() { return L(label); }, get hint() { return L(hint); }, state });
   const PRESETS = {
-    private: { label: 'Private', hint: 'everything shown', state: all(true) },
-    presenter: { label: 'Presenter', hint: 'profile + likes, no chats or places',
-      state: { identity: true, photos: true, prompts: true, likeText: true, messages: false, matches: false, places: false, money: false } },
-    anonymous: { label: 'Anonymous', hint: 'only numbers', state: all(false) },
+    private: preset(['Private', 'Sadece ben'], ['everything shown', 'her şey görünür'], all(true)),
+    presenter: preset(['Presenter', 'Sunum'], ['profile + likes, no chats or places', "profil + like'lar; sohbet ve yer yok"],
+      { identity: true, photos: true, prompts: true, likeText: true, messages: false, matches: false, places: false, money: false }),
+    anonymous: preset(['Anonymous', 'Anonim'], ['only numbers', 'yalnızca sayılar'], all(false)),
   };
 
   const blk = (s) => (s == null ? s : String(s).replace(/\S/g, '█'));
@@ -31,9 +36,9 @@
     const key = String(v);
     if (!places.has(key)) {
       const i = places.size;
-      places.set(key, 'Place ' + (i < 26 ? ABC[i] : ABC[Math.floor(i / 26) - 1] + ABC[i % 26]));
+      places.set(key, i < 26 ? ABC[i] : ABC[Math.floor(i / 26) - 1] + ABC[i % 26]);   // the letter only; the word follows the language
     }
-    return places.get(key);
+    return HA.L('Place ', 'Yer ') + places.get(key);
   }
   const countries = new Map();
   function country(v) {
