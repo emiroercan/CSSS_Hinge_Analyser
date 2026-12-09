@@ -4,6 +4,8 @@
 // On a page opened by itself the menu links navigate normally. Present mode (js/present.js) uses the same overlay.
 // Not in the single-file bundle (it sits in index.html's <!-- nobundle --> block).
 //
+// It also loads js/live-react.js (live emoji reactions) on top-level pages.
+//
 // Adding a page: make the .html file, put <script src="js/site-nav.js"></script> before its </body>
 // (adjust the path if the page is in a subfolder), and add one line to PAGES below.
 (function () {
@@ -177,4 +179,6 @@ HA.site = {
   offKey: f => { const i = keyFns.indexOf(f); if (i >= 0) keyFns.splice(i, 1); },
 };
 build();
+// live reactions (emoji button on phones, floating emojis): top-level pages only; it reads js/quiz-config.js itself
+if (!embedded){ const s = document.createElement("script"); s.src = new URL("js/live-react.js", ROOT).href; document.head.appendChild(s); }
 })();

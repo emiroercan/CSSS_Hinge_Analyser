@@ -25,6 +25,10 @@ def js(m):
 
 # blocks that only make sense on the website (e.g. present mode, which needs game.html beside it)
 html = re.sub(r'<!-- nobundle\b.*?<!-- /nobundle -->\n?', '', html, flags=re.S)
+# the website may call the event server (live reactions, js/live-react.js, loaded by site-nav.js); the offline file
+# has neither, so it keeps the strict policy: connections to its own file only
+html, n = re.subn(r"(connect-src 'self' blob: data:)[^\";]*", r"\1", html, count=1)
+assert n == 1, "index.html: Content-Security-Policy connect-src not found"
 html = re.sub(r'<link rel="stylesheet" href="([^"]+)">', css, html)
 html = re.sub(r'<script src="([^"]+)"></script>', js, html)
 out = ROOT / "dist" / "Hinge_Analyser.html"
