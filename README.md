@@ -6,7 +6,7 @@ Analyse your own Hinge data export in the browser. Made for **"Calculating Love"
 
 - Nothing is uploaded: the zip is read and analysed inside your browser tab.
 - Get your data: Hinge app → Settings → Download My Data (arrives by email, not instant).
-- Privacy toggles start on **Anonymous** (aggregates only); presenter mode with `P`.
-- Swiping behaviour, decision times, funnels, language/NLP of your comments and messages, profile history, and what Hinge keeps about you, compared with Zhang & Yasseri (2016) and Bruch & Newman (2018).
+- Six tabs: your profile version by version (shown the way Hinge shows it), matches & chats, likes, like styles, stats (with the "where every profile went" flowchart) and a deep dive.
+- Personal details start hidden; the lock button chooses what to show (name, photos, prompts, like comments, messages, matches, places, money).
 
-Develop: plain scripts, no build step. `python3 -I tools/bundle.py` rebuilds the single-file version; see `docs/CONTRACT.md`.
+Develop: plain scripts, no build step. `python3 -I tools/bundle.py` rebuilds the single-file version; see `docs/V3.md` (current design) and `docs/CONTRACT.md` (loader dataset; its UI sections describe the retired v2).

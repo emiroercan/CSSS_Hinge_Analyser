@@ -4,6 +4,11 @@
 Usage: python3 -I tools/export_labels.py [hinge-export-dir]
 Source: <dir>/tools/like_classes.py + <dir>/raw/match_likes, match_roses (read only).
 The output contains Emir's own text prefixes (text40) and is gitignored.
+
+Besides the English fields used by js/analysis/nlp.js (style, target, topic, lang, tags, repeat, chat, chatConf), every
+item carries `ui` = the first version's Turkish values {lang, tags, conf ("kesin"/"olası"), why}, and the top level
+carries `repeats` [{name, ms:[...]}] and `periods` [[label, endDateExclusive], ...], so that js/hinge-build.js can
+rebuild the first version's data.js exactly.
 """
 import csv, json, sys, importlib.util
 from pathlib import Path
@@ -60,6 +65,7 @@ LANG_EN = {"Turkish in Greek letters": "Greek-script Turkish",
            "TR + EN mixed": "Mixed"}
 
 link_by_idx = {i: (n, CONF[c]) for n, (i, c, _why) in lc.CHAT_LINKS.items()}
+link_ui = {i: (c, why) for n, (i, c, why) in lc.CHAT_LINKS.items()}   # original Turkish confidence + reason
 rep_by_idx = {}
 for name, idxs in lc.REPEATS.items():
     for i in idxs:
@@ -77,13 +83,24 @@ for i, r in enumerate(comments):
         "lang": LANG_EN.get(lang, lang),
         "tags": [TAG_EN[t] for t, idx in lc.TAGS.items() if i in idx],
         "repeat": rep_by_idx.get(i), "chat": n, "chatConf": conf,
+        # exactly what the first version (build.py -> data.js) shows: Turkish UI values
+        "ui": {"lang": lang, "tags": [t for t, idx in lc.TAGS.items() if i in idx],
+               "conf": link_ui[i][0] if i in link_ui else None, "why": link_ui[i][1] if i in link_ui else None},
     })
 
-out = {"source": "hand", "author": "Emir",
+# periods of the "Tarzın zamanla" card: read from the constant in the first version's index.html
+import json as _json, re as _re
+_old_ui = (Path.home() / "Documents/hinge-export/app/index.html").read_text(encoding="utf-8")
+PERIODS = _json.loads(_re.search(r"const PERIODS = (\[\[.*?\]\]);", _old_ui).group(1))
+
+out = {"source": "hand", "author": "Emir", "version": 2,
        "taxonomy": {"style": STYLE, "target": TARGET, "topic": {k: TOPIC[k] for k in sorted(used)}},
        "items": items,
        "chatLang": {str(n): l for n, l in lc.CONV_LANG.items()},
-       "chatsStartedAfterCommentlessLike": list(lc.NO_COMMENT_LIKEBACK)}
+       "chatsStartedAfterCommentlessLike": list(lc.NO_COMMENT_LIKEBACK),
+       # hand-picked groups of reused lines, in like_classes.py order; members as like/rose timestamps (UTC epoch ms)
+       "repeats": [{"name": name, "ms": [items[i]["ms"] for i in idxs]} for name, idxs in lc.REPEATS.items()],
+       "periods": PERIODS}
 OUT.parent.mkdir(exist_ok=True)
 OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 print(f"{len(items)} items -> {OUT}")

@@ -2,7 +2,10 @@
 // Node harness: loads js/core (non-DOM) + js/analysis into this process with a minimal `window`, builds D and prints
 // the JSON of an expression.
 //   node test/run-node.js <zip-path | export-folder | --demo> [--eval '<js expression using HA and D>'] [--tz Europe/Istanbul]
+//                         [--labels <labels.json>]   (exposed as `labels` to --eval; also loads js/hinge-build.js, js/extras.js
+//                                                     is not loaded: it needs the DOM)
 // The expression may return a Promise. Default: a summary of D's array lengths.
+// Example: --labels labels/emir-hand-labels.json --eval 'HA.hingeBuild(D, labels).matches.length'
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -10,10 +13,11 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
-let input = null, expr = null;
+let input = null, expr = null, labelsPath = null;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--eval' || args[i] === '-e') expr = args[++i];
   else if (args[i] === '--tz') process.env.TZ = args[++i];
+  else if (args[i] === '--labels') labelsPath = args[++i];
   else input = args[i];
 }
 if (!input) {
@@ -37,6 +41,7 @@ const analysisDir = path.join(ROOT, 'js/analysis');
 if (fs.existsSync(analysisDir)) {
   for (const f of fs.readdirSync(analysisDir).sort()) if (f.endsWith('.js')) files.push(path.join(analysisDir, f));
 }
+files.push(path.join(ROOT, 'js/hinge-build.js'));
 for (const f of files) {
   if (!fs.existsSync(f)) continue;
   try {
@@ -85,6 +90,7 @@ function summary(D) {
     D = await HA.load.fromZip(blob);
   }
   globalThis.D = D;
+  globalThis.labels = labelsPath ? JSON.parse(fs.readFileSync(labelsPath, 'utf8')) : null;
   const loadMs = Date.now() - t0;
   let out = expr ? await vm.runInThisContext('(async () => (' + expr + '))()') : summary(D);
   console.log(JSON.stringify(out, null, 2));

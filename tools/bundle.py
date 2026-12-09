@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inline css/app.css and every js/*.js into one self-contained HTML file.
+"""Inline every <link rel="stylesheet" href> and <script src> of index.html into one self-contained HTML file.
 
 Usage: python3 -I tools/bundle.py   ->  dist/CSSS_Hinge_Analyser.html
 """

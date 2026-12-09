@@ -1,4 +1,6 @@
-# CSSS Hinge Analyser — build contract
+# CSSS Hinge Analyser — build contract (v2)
+
+> **Partly RETIRED.** The v2 interface (HA.privacy, HA.charts, HA.ui, views, presenter mode) was replaced on 2026-12-09 — see `docs/V3.md`. Still current: the export format, the dataset `D`, `HA.time`, the loading API, the paper reference numbers and the hand-labels file (extended, see `docs/NOTES-build.md`).
 
 A static, offline, single-page web app. Anyone drops their **Hinge data export zip** onto the page; everything is parsed
 and analysed **in the browser**, nothing leaves the machine. Built for a talk at the BOUN Computational Social Science
