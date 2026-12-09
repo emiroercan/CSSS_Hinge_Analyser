@@ -18,11 +18,19 @@ browsers send no preflight. Secrets travel in the body, never in the URL.
     POST /api/join     {room, name}                   {room, id, token, name}      player joins
     POST /api/poll     {room, id, token, v}           player state, or {v, same}   player poll
     POST /api/answer   {room, id, token, q, answer}   {ok, answer}                 player answers (until reveal)
+    POST /api/react    {emoji, cid}                   {ok, seq, wait}              live reaction from a phone (1.2)
+    POST /api/reactions {after}                       {cursor, reactions:[{seq, emoji}]}   presenter screen poll (1.2)
+
+Live reactions (1.2) are one global channel, separate from the rooms: only an emoji from REACT_EMOJI is accepted, one
+per client id (cid, a random string the phone keeps) every REACT_COOLDOWN seconds, at most REACT_RATE per second in all.
+They live in a small ring buffer in memory, are never written to the snapshot, and the presenter's screen only ever
+receives the emoji and a sequence number (never the cid). No limit per IP address: a whole room shares one Wi-Fi.
 
 Errors: HTTP 4xx with {"error": "<code>", "message": "<English text>"}.
 The correct answers are only in the host's replies, and in a player's reply only after the host has revealed.
 """
 import argparse
+import collections
 import hmac
 import json
 import math
@@ -39,9 +47,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-VERSION = "1.1"
+VERSION = "1.2"
 # what this server can do beyond 1.0; quiz.html reads it from /api/health before it opens a room
-FEATURES = ["bounds", "anonymous", "multi", "poll"]
+FEATURES = ["bounds", "anonymous", "multi", "poll", "react"]
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
 CODE_LEN = 5
 NAME_MAX = 30
@@ -68,9 +76,9 @@ STOP = threading.Event()
 
 
 class Err(Exception):
-    def __init__(self, status, code, message):
+    def __init__(self, status, code, message, **extra):
         super().__init__(message)
-        self.status, self.code, self.message = status, code, message
+        self.status, self.code, self.message, self.extra = status, code, message, extra
 
 
 # ---------------------------------------------------------------- text and numbers
@@ -638,6 +646,68 @@ def expire_rooms():
         DIRTY.set()
 
 
+# ---------------------------------------------------------------- live reactions (1.2)
+# The same seven emojis, in the same order, as REACT_EMOJI in js/live-react.js. Nothing else is ever accepted or sent out.
+REACT_EMOJI = ("\U0001F339", "\U0001F483", "\U0001FAEA", "\U0001F98D", "\U0001F602", "\u2764\uFE0F", "\U0001F480")
+REACT_COOLDOWN = 10      # seconds between two reactions from one cid
+REACT_RATE = 20          # accepted reactions per second, all phones together; the rest get "busy"
+REACT_WINDOW = 15        # seconds a reaction stays readable by the presenter's screen
+REACT_KEEP = 300         # ring buffer size
+REACT_READ_MAX = 60      # reactions per read at most (the newest)
+REACT_CID_MAX = 5000     # hard bound of the cooldown table (normally <= REACT_RATE * REACT_COOLDOWN entries)
+RLOCK = threading.Lock()  # not the rooms' LOCK: reactions never slow the quiz down
+REACT = {"seq": int(time.time() * 1000),   # starts at the boot time in ms, so a cursor from before a restart is never ahead
+         "buf": collections.deque(maxlen=REACT_KEEP), "recent": collections.deque(), "cids": {}, "pruned": 0.0}
+
+
+def valid_cid(c):
+    return isinstance(c, str) and 8 <= len(c) <= 64 and all(ch.isascii() and (ch.isalnum() or ch in "-_") for ch in c)
+
+
+def do_react(body):
+    emoji, cid = body.get("emoji"), body.get("cid")
+    if not isinstance(emoji, str) or emoji not in REACT_EMOJI:
+        raise Err(400, "bad_emoji", "this emoji is not one of the choices")
+    if not valid_cid(cid):
+        raise Err(400, "bad_input", "cid must be 8 to 64 letters, digits, '-' or '_'")
+    t = time.monotonic()
+    with RLOCK:
+        cids = REACT["cids"]
+        if t - REACT["pruned"] >= 1 or len(cids) >= REACT_CID_MAX:
+            for k in [k for k, v in cids.items() if t - v >= REACT_COOLDOWN]:
+                del cids[k]
+            while len(cids) >= REACT_CID_MAX:          # cannot happen with REACT_RATE * REACT_COOLDOWN < REACT_CID_MAX
+                del cids[next(iter(cids))]
+            REACT["pruned"] = t
+        last = cids.get(cid)
+        if last is not None and t - last < REACT_COOLDOWN:
+            wait = max(1, math.ceil(REACT_COOLDOWN - (t - last)))
+            raise Err(429, "cooldown", f"one reaction every {REACT_COOLDOWN} seconds; wait {wait} s", wait=wait)
+        recent = REACT["recent"]
+        while recent and t - recent[0] >= 1:
+            recent.popleft()
+        if len(recent) >= REACT_RATE:
+            raise Err(429, "busy", "too many reactions right now; try again in a moment", wait=1)
+        recent.append(t)
+        cids[cid] = t
+        REACT["seq"] += 1
+        REACT["buf"].append((REACT["seq"], t, emoji))
+        return {"ok": True, "seq": REACT["seq"], "wait": REACT_COOLDOWN}
+
+
+def do_reactions(body):
+    """Reactions after the cursor `after` that are younger than REACT_WINDOW s. Without a cursor (or with one from the
+    future, e.g. made up) only the current cursor comes back, so a screen that connects late replays no backlog."""
+    after = body.get("after")
+    t = time.monotonic()
+    with RLOCK:
+        seq = REACT["seq"]
+        if isinstance(after, bool) or not isinstance(after, int) or after > seq or after < 0:
+            return {"cursor": seq, "reactions": []}
+        out = [{"seq": s, "emoji": e} for s, ts, e in REACT["buf"] if s > after and t - ts < REACT_WINDOW]
+        return {"cursor": seq, "reactions": out[-REACT_READ_MAX:]}
+
+
 # ---------------------------------------------------------------- snapshot
 
 def save_snapshot():
@@ -695,13 +765,25 @@ def log(msg):
 
 # ---------------------------------------------------------------- HTTP
 
-ROUTES = {"create": do_create, "host": do_host, "action": do_action, "join": do_join, "poll": do_poll, "answer": do_answer}
+ROUTES = {"create": do_create, "host": do_host, "action": do_action, "join": do_join, "poll": do_poll, "answer": do_answer,
+          "react": do_react, "reactions": do_reactions}
 CONFIG_JS = (b"// Served by quiz_server.py: the quiz API is on this same address.\n"
              b"window.QUIZ_API = \"\";\n")
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
                 ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
                 ".jpeg": "image/jpeg", ".ico": "image/x-icon", ".webp": "image/webp", ".md": "text/plain; charset=utf-8",
                 ".txt": "text/plain; charset=utf-8", ".woff2": "font/woff2"}
+
+
+def config_js(f):
+    """The site's js/quiz-config.js with its QUIZ_API line set to "" (= this address); its other lines (such as
+    LIVE_REACTIONS) are kept. Without the file: CONFIG_JS."""
+    try:
+        text = f.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return CONFIG_JS
+    lines = ['window.QUIZ_API = "";' if line.startswith("window.QUIZ_API") else line for line in text.split("\n")]
+    return CONFIG_JS.split(b"\n")[0] + b"\n" + "\n".join(lines).encode("utf-8")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -788,7 +870,7 @@ class Handler(BaseHTTPRequestHandler):
         if CONF["data"] and f == CONF["data"].resolve():
             return self.send_json(404, {"error": "not_found", "message": "not found"})
         if "/".join(parts) == "js/quiz-config.js":
-            data = CONFIG_JS
+            data = config_js(f)
         elif f.is_file():
             data = f.read_bytes()
         else:
@@ -828,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
             out = fn(body)
             self.send_json(200, out)
         except Err as e:
-            self.send_json(e.status, {"error": e.code, "message": e.message})
+            self.send_json(e.status, {"error": e.code, "message": e.message, **e.extra})
         except Exception as e:  # never kill the thread silently
             log(f"error on {self.path}: {e!r}")
             self.send_json(500, {"error": "server_error", "message": "internal error"})

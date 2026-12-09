@@ -5,6 +5,7 @@ Analyse your own Hinge data export in the browser. Made for **"Calculating Love"
 **Open:** https://emiroercan.github.io/CSSS_Hinge_Analyser/ — or download [`dist/Hinge_Analyser.html`](dist/Hinge_Analyser.html), a single offline file.
 
 - Nothing is uploaded: the zip is read and analysed inside your browser tab.
+  While live reactions are switched on (below), each open page of the site regularly asks the event server (mutercimhane.net) for new emoji reactions; that request carries only a counter, with no data from your export and no id. Only tapping an emoji sends something: that emoji plus a random id. `window.LIVE_REACTIONS = false;` in [`js/quiz-config.js`](js/quiz-config.js) stops all of it. The offline file never contacts anything.
 - Get your data: Hinge app → Settings → Download My Data (arrives by email, not instant).
 - Six tabs: your profile version by version (shown the way Hinge shows it), matches & chats, likes, like styles, stats (with the Swipeflow chart) and a deep dive.
 - English and Turkish: the EN / TR button in the header switches everything, numbers and dates included (`?lang=tr` or `?lang=en` in the address picks one).
@@ -34,12 +35,24 @@ A Kahoot-style quiz for the room (no timers): `quiz.html`, also in the site menu
 - **Sample:** [`quiz/sample-quiz.json`](quiz/sample-quiz.json) (Turkish, for this talk; edit it).
 - To make the quiz a present-mode stop, add `{page: "quiz"},` to `STOPS` in `js/present.js` (it is not one by default).
 
+## Live reactions
+
+During the talk the audience can throw emojis at the screen.
+
+- **Send (phones / touch screens):** a round emoji button at the bottom right of every page. Tap it and it grows upward into seven emojis: 🌹 💃 🫪 🦍 😂 ❤️ 💀. Tap one and it flies onto every open screen of the site; then the button shows a 10-second countdown. **One emoji per phone every 10 seconds** (the server enforces it too, and accepts nothing but these seven). If the server cannot be reached, the phone says so once and hides the button.
+- **See (every page, desktop and phone):** the analyser, the game and the quiz float the emojis up from the bottom of the screen, above everything (also over a page shown in the overlay), without blocking any click.
+- **Mute in one browser:** the face toggle on the present pill, the small face toggle at the bottom left (desktop), the toggle at the top of the opened emoji button (phones), or the **M** key; remembered until the tab is closed. `?live=0` in the address mutes one page view.
+- **Switch the whole feature off** (after the event): `window.LIVE_REACTIONS = false;` in [`js/quiz-config.js`](js/quiz-config.js). No button, no floats, no requests, on any page.
+- **Edit the emojis:** the list `EMOJI` at the top of [`js/live-react.js`](js/live-react.js) and `REACT_EMOJI` in [`server/quiz_server.py`](server/quiz_server.py) must stay the same, and each needs its picture in `assets/emoji/`.
+- **Server:** the same `quiz_server.py` (version 1.2 or newer); updating it is the same re-run of `install.sh` ([`server/README.md`](server/README.md)).
+- **Pictures:** the emojis are drawn from SVG files, so every screen shows them the same way, whatever its emoji font (🫪 is new in Emoji 17.0). They are [Twemoji](https://github.com/jdecked/twemoji) 17.0.3 graphics by Twitter, Inc and other contributors, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), unchanged; see [`assets/emoji/NOTICE.md`](assets/emoji/NOTICE.md).
+
 ## Presenting
 
 - Open the site with `?present=1` (e.g. `https://emiroercan.github.io/CSSS_Hinge_Analyser/?present=1`), load the export, then step through the stops with the small pill at the bottom right (‹ › buttons) or **PageDown / PageUp** (what presentation clickers send). Arrow keys are left alone, so sliders and inputs keep working; PageDown / PageUp also work while you are in the game.
 - Pages (the game) open in the site menu's overlay on top of the analyser, so the loaded export is never lost.
 - Clicking the app's own tabs or picking a page from the menu keeps the pill in sync (a tab or page that is not a stop shows "– / n"). **✕** on the pill leaves present mode (and drops `?present=1` from the address).
 - The stops live in one array, `STOPS` at the top of [`js/present.js`](js/present.js): `{page: "<id from PAGES>"}` or `{tab: "<tab>"}`, each with an optional `en` / `tr` label; reorder or delete lines there. Default: game → the 37% rule (`secretary.html`) → `#stats` (Swipeflow) → `#styles` → `#deep`.
-- The menu, present mode and the quiz are website-only: the offline file `dist/Hinge_Analyser.html` leaves them out.
+- The menu, present mode, the quiz and live reactions are website-only: the offline file `dist/Hinge_Analyser.html` leaves them out (and `tools/bundle.py` keeps its stricter Content-Security-Policy, which allows no connections).
 
 Develop: plain scripts, no build step. `python3 -I tools/bundle.py` rebuilds the single-file version; see `docs/V3.md` (current design) and `docs/CONTRACT.md` (loader dataset; its UI sections describe the retired v2).

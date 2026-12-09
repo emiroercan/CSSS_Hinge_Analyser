@@ -82,10 +82,11 @@ Then open the quiz page with `?host=1`: the editor says "✓ Quiz server reachab
 
 ## 3. The page's config line
 
-[`../js/quiz-config.js`](../js/quiz-config.js) holds one line:
+[`../js/quiz-config.js`](../js/quiz-config.js) holds the server address (and the live reactions switch):
 
 ```js
 window.QUIZ_API = "https://mutercimhane.net/quiz-api";
+window.LIVE_REACTIONS = true;      // false = no emoji button, no floating emojis, no requests for them
 ```
 
 Change it (and push) only if the address changes. For a one-off, add `?api=https://other.address` to the quiz link;
@@ -103,7 +104,7 @@ ssh root@mutercimhane.net 'cd /root/quiz-server && bash install.sh'
 
 `install.sh` copies the new `quiz_server.py` to `/opt/quiz/` and restarts the service; the proxy rule does not change.
 The restart takes about a second; phones and the host screen keep retrying and carry on by themselves.
-Check <https://mutercimhane.net/quiz-api/api/health>: it must now say `"version":"1.1"` (with a `features` list).
+Check <https://mutercimhane.net/quiz-api/api/health>: it must now say `"version":"1.2"`, with `"react"` in its `features` list.
 
 A room that is running survives the update: the server writes every change to `/var/lib/quiz/state.json` and reads it
 back when it starts. This also holds across the 1.0 → 1.1 update: a snapshot written by 1.0 in the middle of a question
@@ -113,6 +114,15 @@ scoring. The other way round is not supported: do not go back to 1.0 while a roo
 What 1.1 adds (and what the page checks for before it opens a room): lowest/highest scoring answers for number and
 percent questions, anonymous questions, multiple choice with several correct answers, and questions with no correct
 answer (polls). A 1.0 server still works with the new page for quizzes that use none of these.
+
+**1.2 adds live reactions** (the emoji button on phones, the floating emojis on every page; see "Live reactions" in the
+main README): `POST /api/react {emoji, cid}` accepts one of seven fixed emojis, once per phone (random id `cid`) every
+10 seconds and at most 20 per second in all (no per-IP limit: the whole room shares one Wi-Fi), and
+`POST /api/reactions {after}` gives the presenter's and everyone's pages the emojis of the last 15 seconds after a cursor
+(only the emoji and a number, never the id). Reactions are kept in memory only, never in the snapshot. Updating to 1.2
+is the same re-run of `install.sh` shown above; nothing else changes (same service, same proxy rule, the snapshot and
+any running room are kept). With a 1.1 server the pages still work: the floats stay away silently and a phone that
+taps an emoji is told once that reactions aren't available.
 
 ## Day-to-day
 
@@ -171,7 +181,8 @@ the tunnel starts and Cloudflare gives no uptime guarantee for quick tunnels: te
 
 Tested (in a Linux sandbox, not on the VPS): the server itself (40 simulated players, scoring, ranks, restarts, limits;
 for 1.1 also hand-computed scores for bounds, several answers and polls, anonymity of the host's replies, and a 1.0
-snapshot loaded by 1.1),
+snapshot loaded by 1.1; for 1.2 the reactions whitelist, the 10 s cooldown, the global cap, bounded memory, and 40
+phones + 45 polling pages running beside a 40-player quiz with exact results),
 the page end to end in Chromium (same origin, cross origin, and behind a **real nginx with exactly the snippet above**,
 with `/quiz-api` stripped), the installer's syntax, its `--dry-run` output in both modes, its "port 80 in use → stop"
 check, the generated systemd unit (`systemd-analyze verify`), and the server running as an unprivileged user with the

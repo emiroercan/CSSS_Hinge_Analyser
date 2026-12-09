@@ -93,6 +93,7 @@ function start(){
   document.body.appendChild(pill);
   const first = STOPS.find(s => s.page); if (first) S.preload(first.page);   // so the first page stop shows at once
   S.onKey(onKey);
+  document.dispatchEvent(new Event("ha-present"));   // js/live-react.js puts its mute toggle on the pill
   // stay in sync when the presenter clicks the app's own tabs or picks a page from the menu
   const tabs = document.getElementById("tabs");
   if (tabs && window.MutationObserver){ obs = new MutationObserver(sync); obs.observe(tabs, {subtree: true, attributes: true, attributeFilter: ["class"]}); }
@@ -105,6 +106,7 @@ function stop(){
   if (obs) obs.disconnect();
   [pill, style].forEach(n => n && n.remove());
   pill = style = obs = null; cur = last = -1;
+  document.dispatchEvent(new Event("ha-present"));
   S.open(S.HOST);   // back to the analyser, as before
   window.focus();
   const q = new URLSearchParams(location.search); q.delete("present");
