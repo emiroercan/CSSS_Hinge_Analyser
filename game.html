@@ -198,7 +198,8 @@ button,input{font:inherit;color:inherit}
       players:["Sen","Arkadaşın"], moves:["Sus","Karşı tarafı suçla"],
       presets:[
         {name:"Standart",pay:[[[3,3],[10,0]],[[0,10],[5,5]]]},
-        {name:"Sadakat",pay:[[[3,3],[5,6]],[[6,5],[8,8]]]}   // both silent 3, sold out 5, selling out 6, both blame 8
+        {name:"Sadakat",pay:[[[3,3],[6,8]],[[8,6],[5,5]]]},   // both silent 3, both blame 5; the silent one 6, the one who blames 8
+        {name:"Susmak Kazanır",pay:[[[3,3],[5,6]],[[6,5],[8,8]]]}   // staying silent is better whatever the friend does
       ],
       labels:[["İkiniz de susarsanız","Sen susar, o seni suçlarsa"],["Sen onu suçlar, o susarsa","İkiniz de birbirinizi suçlarsanız"]],
       pick:[["İkiniz de susarsınız","Sen susarsın, arkadaşın seni suçlar"],["Sen arkadaşını suçlarsın, o susar","İkiniz de birbirinizi suçlarsınız"]],
