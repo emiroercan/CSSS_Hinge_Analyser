@@ -13,6 +13,7 @@ const S = HA.site;
 // {tab: "<id>"} is an analyser tab (profiles|chats|likes|styles|stats|deep).
 const STOPS = [
   {page: "game",    en: "Game: what are we?", tr: "Oyun: Biz şimdi neyiz?"},
+  {page: "secretary", en: "The 37% rule",     tr: "%37 kuralı"},
   {tab: "stats",   en: "Stats · Swipeflow", tr: "İstatistik · Swipeflow"},
   {tab: "styles",  en: "Like styles",       tr: "Like tarzları"},
   {tab: "deep",    en: "Deep dive",         tr: "Derin analiz"},

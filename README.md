@@ -12,15 +12,15 @@ Analyse your own Hinge data export in the browser. Made for **"Calculating Love"
 
 ## Site menu
 
-The burger at the top left opens a list of the site's pages (Hinge Analyser, the game, …). Inside the analyser another page opens in an overlay on top of it, so a loaded export is never lost; "Hinge Analyser" closes the overlay. A page opened by its own address (e.g. `game.html`) links normally.
+The burger at the top left opens a list of the site's pages (Hinge Analyser, the game, the 37% rule, …). Inside the analyser another page opens in an overlay on top of it, so a loaded export is never lost; "Hinge Analyser" closes the overlay. A page opened by its own address (e.g. `game.html`) links normally.
 
 ### Adding a page
 
-1. Create the page as an `.html` file in the repo root (e.g. `rule37.html`).
+1. Create the page as an `.html` file in the repo root (e.g. `mypage.html`).
 2. Put `<script src="js/site-nav.js"></script>` just before its `</body>` (from a subfolder: `../js/site-nav.js`). That gives it the burger and the left spacing the burger needs.
-3. Add one line to `PAGES` at the top of [`js/site-nav.js`](js/site-nav.js): `{id: "rule37", file: "rule37.html", en: "The 37% rule", tr: "%37 kuralı"},`
+3. Add one line to `PAGES` at the top of [`js/site-nav.js`](js/site-nav.js): `{id: "mypage", file: "mypage.html", en: "My page", tr: "Sayfam"},`
 
-To make it a present-mode stop too, add `{page: "rule37"},` to `STOPS` in `js/present.js`.
+To make it a present-mode stop too, add `{page: "mypage"},` to `STOPS` in `js/present.js`.
 
 ## Quiz
 
@@ -39,7 +39,7 @@ A Kahoot-style quiz for the room (no timers): `quiz.html`, also in the site menu
 - Open the site with `?present=1` (e.g. `https://emiroercan.github.io/CSSS_Hinge_Analyser/?present=1`), load the export, then step through the stops with the small pill at the bottom right (‹ › buttons) or **PageDown / PageUp** (what presentation clickers send). Arrow keys are left alone, so sliders and inputs keep working; PageDown / PageUp also work while you are in the game.
 - Pages (the game) open in the site menu's overlay on top of the analyser, so the loaded export is never lost.
 - Clicking the app's own tabs or picking a page from the menu keeps the pill in sync (a tab or page that is not a stop shows "– / n"). **✕** on the pill leaves present mode (and drops `?present=1` from the address).
-- The stops live in one array, `STOPS` at the top of [`js/present.js`](js/present.js): `{page: "<id from PAGES>"}` or `{tab: "<tab>"}`, each with an optional `en` / `tr` label; reorder or delete lines there. Default: game → `#stats` (Swipeflow) → `#styles` → `#deep`.
+- The stops live in one array, `STOPS` at the top of [`js/present.js`](js/present.js): `{page: "<id from PAGES>"}` or `{tab: "<tab>"}`, each with an optional `en` / `tr` label; reorder or delete lines there. Default: game → the 37% rule (`secretary.html`) → `#stats` (Swipeflow) → `#styles` → `#deep`.
 - The menu, present mode and the quiz are website-only: the offline file `dist/Hinge_Analyser.html` leaves them out.
 
 Develop: plain scripts, no build step. `python3 -I tools/bundle.py` rebuilds the single-file version; see `docs/V3.md` (current design) and `docs/CONTRACT.md` (loader dataset; its UI sections describe the retired v2).

@@ -14,6 +14,7 @@ const HA = window.HA = window.HA || {};
 const PAGES = [
   {id: "analyser", file: "index.html", en: "Hinge Analyser",      tr: "Hinge Analyser"},
   {id: "game",     file: "game.html",  en: "What are we? (game)", tr: "Biz şimdi neyiz? (oyun)"},
+  {id: "secretary", file: "secretary.html", en: "The 37% rule", tr: "%37 kuralı"},
   {id: "quiz",     file: "quiz.html",  en: "Quiz",                tr: "Quiz"},
 ];
 const HOST = "analyser";   // the page that keeps the export in memory and shows the others in the overlay
