@@ -286,6 +286,7 @@ function meLine(){
 
 function answerText(q, a){
   if (a == null) return "–";
+  if (q.type === "choice" && Array.isArray(a)) return a.length ? a.map(i => LETTERS[i] || "?").join(", ") : L("nothing ticked", "hiçbiri");
   if (q.type === "choice") return (LETTERS[a] || "?") + " · " + (q.options[a] != null ? q.options[a] : "");
   if (q.type === "percent") return fmtPct(a);
   if (q.type === "number") return fmtNum(a) + (q.unit ? " " + q.unit : "");
@@ -340,12 +341,25 @@ function playerQuestion(){
     else if (pend && pend.qi === qi && pend.state === "error"){ status.textContent = pend.err; status.className = "status err"; }
     else if (pst.answer != null){
       status.className = "status saved";
-      status.textContent = L("✓ Saved: ", "✓ Kaydedildi: ") + answerText(q, pst.answer) + L(". You can change it until the host reveals the answer.", ". Cevap açıklanana kadar değiştirebilirsin.");
-    } else status.textContent = q.type === "text" && q.open ? L("Open question: no points, just answers on the big screen.", "Açık soru: puan yok, cevaplar büyük ekranda görünür.") : "";
+      status.textContent = (q.poll ? L("✓ Answer recorded: ", "✓ Cevap kaydedildi: ") : L("✓ Saved: ", "✓ Kaydedildi: ")) + answerText(q, pst.answer)
+        + L(". You can change it until the host reveals the answer.", ". Cevap açıklanana kadar değiştirebilirsin.");
+    } else status.textContent = q.poll || (q.type === "text" && q.open) ? L("Poll: no points, just answers on the big screen.", "Anket: puan yok, cevaplar büyük ekranda görünür.") : "";
   }
 
   let input, focus = null;
-  if (q.type === "choice"){
+  if (q.type === "choice" && q.multi){
+    let sel = new Set(Array.isArray(pst.answer) ? pst.answer : []);
+    const btns = q.options.map((o, i) => h("button", {class: "choice multi", type: "button", "aria-pressed": "false",
+      onclick: () => { if (sel.has(i)) sel.delete(i); else sel.add(i); paintSel(); }},
+      h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: o})));
+    const sendBtn = h("button", {class: "btn", type: "button", text: L("Send", "Gönder"), onclick: () => {
+      if (!sel.size){ status.textContent = L("Tick at least one option.", "En az bir seçenek işaretle."); status.className = "status err"; return; }
+      send([...sel].sort((a, b) => a - b)); }});
+    const paintSel = () => btns.forEach((b, i) => b.setAttribute("aria-pressed", sel.has(i) ? "true" : "false"));
+    input = h("div", {class: "choices", role: "group", "aria-label": L("Options (tick all that apply)", "Seçenekler (uyanların hepsini işaretle)")},
+      h("p", {class: "help", text: L("Tick every option you think is right, then Send.", "Doğru olduğunu düşündüğün her seçeneği işaretle, sonra Gönder.")}), btns, sendBtn);
+    refresh = () => { if (pend && pend.state === "saved" && Array.isArray(pend.value)) sel = new Set(pend.value); paintSel(); };
+  } else if (q.type === "choice"){
     const btns = q.options.map((o, i) => h("button", {class: "choice", type: "button", "aria-pressed": "false", onclick: () => send(i)},
       h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: o})));
     input = h("div", {class: "choices", role: "group", "aria-label": L("Options", "Seçenekler")}, btns);
@@ -379,17 +393,42 @@ function playerQuestion(){
   }
   return {el: h("div", {class: "ply"},
     h("p", {class: "qmeta", text: L(`Question ${qi + 1} of ${q.count}`, `Soru ${qi + 1} / ${q.count}`)}),
+    markers(q),
     h("p", {class: "qtext", text: q.text}),
     input, status, meLine()),
   update: upd, focus};
+}
+function markers(q, full){   // small tags: anonymous / poll / several answers. full = the host's question (with answers)
+  const t = [];
+  const poll = full ? isPollQ(q) : (q.poll != null ? q.poll : q.type === "text" && q.open);
+  if (q.anonymous) t.push(h("span", {class: "tag anon", title: L("Nobody sees who answered what, not even the host.", "Kimin ne cevap verdiğini kimse, sunucu bile görmez.")},
+    L("Anonymous", "Anonim")));
+  if (poll) t.push(h("span", {class: "tag", text: L("Poll · no points", "Anket · puansız")}));
+  if (q.multi) t.push(h("span", {class: "tag", text: L("Several answers", "Birden fazla cevap")}));
+  return t.length ? h("p", {class: "tags"}, t) : null;
+}
+function isPollQ(q){   // for the host's full question; players get q.poll from the server
+  if (!q || q.poll != null) return !!(q && q.poll);
+  if (q.type === "choice") return q.multi ? !(Array.isArray(q.correct) && q.correct.length) : q.correct == null;
+  if (q.type === "text") return !(q.accept && q.accept.length);
+  return q.answer == null;
 }
 function fmtNumRaw(x){ const s = String(x); return isTR() ? s.replace(".", ",") : s; }
 
 function playerFeedback(){
   const q = pst.question, r = pst.result || {}, me = pst.me;
+  const poll = !!(r.poll || r.open);
+  const pctOf = n => (r.count ? fmtPct(Math.round(100 * n / r.count)) : "–");
   let cls = "", verdict, lines = [];
-  if (r.open){ verdict = L("Open question", "Açık soru"); lines.push(L("No points for this one.", "Bu soru puansız.")); }
+  if (poll){
+    verdict = r.answered ? L("Answer recorded", "Cevabın kaydedildi") : L("No answer", "Cevap yok");
+    lines.push(L("A poll: no points for anyone.", "Anket: kimseye puan yok."));
+  }
   else if (!r.answered){ verdict = L("No answer", "Cevap yok"); cls = "no"; }
+  else if (q.type === "choice" && q.multi){
+    cls = r.points > 0 ? "ok" : "no";
+    verdict = r.correct ? L("All correct!", "Hepsi doğru!") : r.points > 0 ? L("Partly right", "Kısmen doğru") : L("Not this time", "Bu sefer olmadı");
+  }
   else if (q.type === "choice" || q.type === "text"){ cls = r.correct ? "ok" : "no"; verdict = r.correct ? L("Correct!", "Doğru!") : L("Not this time", "Bu sefer olmadı"); }
   else if (r.diff === 0){ cls = "ok"; verdict = L("Exact!", "Tam isabet!"); }
   else {
@@ -397,15 +436,32 @@ function playerFeedback(){
     verdict = q.type === "percent" ? L(`Off by ${fmtNum(r.diff)} percentage points`, `${fmtNum(r.diff)} yüzde puan uzaktın`)
       : L(`Off by ${fmtNum(r.diff)}${q.unit ? " " + q.unit : ""}`, `${fmtNum(r.diff)}${q.unit ? " " + q.unit : ""} uzaktın`);
   }
-  if (r.answered) lines.push(h("span", null, L("Your answer: ", "Cevabın: "), h("b", {text: answerText(q, pst.answer)})));
-  if (!r.open && r.answer != null) lines.push(h("span", null, L("Correct answer: ", "Doğru cevap: "), h("b", {text: answerText(q, r.answer)})));
-  if (r.avg != null) lines.push(L("Room average: ", "Odanın ortalaması: ") + answerText(q, Math.round(r.avg * 10) / 10));
+  let picks = null;
+  if (q.type === "choice" && q.multi && r.answered){
+    const good = new Set(Array.isArray(r.answer) ? r.answer : []);
+    const mine = new Set(pst.answer || []);
+    picks = h("ul", {class: "picks"}, q.options.map((o, i) => {
+      if (!mine.has(i) && !(good.has(i) && !poll)) return null;
+      const mark = poll ? "•" : mine.has(i) ? (good.has(i) ? "✓" : "✗") : "○";
+      const note = poll ? (r.counts ? pctOf(r.counts[i]) : "") : mine.has(i) ? (good.has(i) ? L("right", "doğru") : L("wrong", "yanlış")) : L("missed", "atladın");
+      return h("li", {class: poll ? "" : mine.has(i) ? (good.has(i) ? "ok" : "no") : "miss"},
+        h("b", {text: mark}), h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {class: "grow", text: o}), h("small", {text: note}));
+    }));
+  } else if (r.answered) lines.push(h("span", null, L("Your answer: ", "Cevabın: "), h("b", {text: answerText(q, pst.answer)})));
+  if (!poll && r.answer != null && !(q.type === "choice" && q.multi)) lines.push(h("span", null, L("Correct answer: ", "Doğru cevap: "), h("b", {text: answerText(q, r.answer)})));
+  if (poll && r.answered && q.type === "choice" && !q.multi && r.counts) lines.push(L(`${pctOf(r.counts[pst.answer])} of the room picked the same.`, `Odanın ${pctOf(r.counts[pst.answer])} kadarı aynısını seçti.`));
+  if (r.avg != null) lines.push(L("Room average: ", "Odanın ortalaması: ") + answerText(q, Math.round(r.avg * 10) / 10)
+    + (poll && r.median != null ? L(" · median: ", " · medyan: ") + answerText(q, r.median) : ""));
+  if (poll && r.answered && r.avg != null && (q.type === "number" || q.type === "percent"))
+    lines.push(pst.answer > r.median ? L("You were above the median.", "Medyanın üstündeydin.") : pst.answer < r.median ? L("You were below the median.", "Medyanın altındaydın.") : L("You were exactly at the median.", "Tam medyandaydın."));
   return {el: h("div", {class: "ply"},
     h("p", {class: "qmeta", text: L(`Question ${q.i + 1} of ${q.count}`, `Soru ${q.i + 1} / ${q.count}`)}),
+    markers(q),
     h("div", {class: "card feedback " + cls},
       h("p", {class: "verdict", text: verdict}),
-      r.open ? null : h("p", {class: "pts", text: "+" + fmtInt(r.points || 0)}),
-      r.open ? null : h("p", {class: "muted", style: "margin-top:-6px", text: L("points", "puan")}),
+      poll ? null : h("p", {class: "pts", text: "+" + fmtInt(r.points || 0)}),
+      poll ? null : h("p", {class: "muted", style: "margin-top:-6px", text: L("points", "puan")}),
+      picks,
       lines.map(x => h("p", {class: "line"}, x))),
     h("div", {class: "card feedback"},
       h("p", {class: "ranknote", text: ordOf(me.rank, me.of, me.tied)}),
@@ -527,17 +583,19 @@ function kick(p){ if (confirm(L(`Remove ${p.name} from the quiz?`, `${p.name} qu
 
 function questionHead(q){
   return [h("p", {class: "qmeta", text: L(`Question ${hst.qi + 1} of ${hst.count}`, `Soru ${hst.qi + 1} / ${hst.count}`) + " · " + qLabel(q)}),
+    markers(q, true),
     h("p", {class: "qtext", text: q.text})];
 }
 function hostQuestion(){
-  const b = hostBar(), q = hst.quiz.questions[hst.qi];
+  const b = hostBar(), q = hst.quiz.questions[hst.qi], poll = isPollQ(q);
   const n = h("span", {class: "n"}), of = h("span", {class: "muted"}), bar = h("i");
   let body;
-  if (q.type === "choice") body = h("div", {class: "hopts"}, q.options.map((o, i) => h("div", {class: "hopt"}, h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: o}))));
+  if (q.type === "choice") body = [h("div", {class: "hopts"}, q.options.map((o, i) => h("div", {class: "hopt"}, h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: o})))),
+    q.multi ? h("p", {class: "hint", text: L("Tick every option you think is right.", "Doğru olduğunu düşündüğün her seçeneği işaretle.")}) : null];
   else if (q.type === "percent") body = h("p", {class: "hint", text: L("Answer on your phone: 0 to 100%", "Telefonundan cevapla: %0 ile %100 arası")});
   else if (q.type === "number") body = h("p", {class: "hint", text: L("Answer on your phone with a number", "Telefonundan bir sayıyla cevapla") + (q.unit ? ` (${q.unit})` : "")});
-  else body = h("p", {class: "hint", text: q.accept && q.accept.length ? L("Type your answer on your phone", "Cevabını telefonuna yaz") : L("Open question: type anything, no points", "Açık soru: istediğini yaz, puan yok")});
-  const reveal = h("button", {class: "btn", type: "button", "data-act": "reveal", text: q.type === "text" && !q.accept.length ? L("Show the answers", "Cevapları göster") : L("Reveal the answer", "Cevabı göster"), onclick: () => act("reveal")});
+  else body = h("p", {class: "hint", text: !poll ? L("Type your answer on your phone", "Cevabını telefonuna yaz") : L("Open question: type anything, no points", "Açık soru: istediğini yaz, puan yok")});
+  const reveal = h("button", {class: "btn", type: "button", "data-act": "reveal", text: poll ? L("Show the answers", "Cevapları göster") : L("Reveal the answer", "Cevabı göster"), onclick: () => act("reveal")});
   return {el: h("div", {class: "stage hq"}, b.bar, questionHead(q), body,
     h("div", {class: "counter"}, n, of),
     h("div", {class: "progress"}, bar),
@@ -552,68 +610,90 @@ function hostQuestion(){
   }};
 }
 
-function nextButtons(boardToo){
+// after a reveal: Leaderboard first, unless nothing could change (a poll): then Next first
+function nextButtons(boardToo, nextFirst){
   const last = hst.qi + 1 >= hst.count;
-  return h("div", {class: "controls"},
-    boardToo ? h("button", {class: "btn", type: "button", "data-act": "board", text: L("Leaderboard", "Puan tablosu"), onclick: () => act("board")}) : null,
-    h("button", {class: boardToo ? "btn ghost" : "btn", type: "button", "data-act": "next", text: last ? L("Final ranking", "Final sıralaması") : L("Next question", "Sonraki soru"), onclick: () => act("next")}));
+  const board = boardToo ? h("button", {class: nextFirst ? "btn ghost" : "btn", type: "button", "data-act": "board", text: L("Leaderboard", "Puan tablosu"), onclick: () => act("board")}) : null;
+  const next = h("button", {class: boardToo && !nextFirst ? "btn ghost" : "btn", type: "button", "data-act": "next", text: last ? L("Final ranking", "Final sıralaması") : L("Next question", "Sonraki soru"), onclick: () => act("next")});
+  return h("div", {class: "controls"}, nextFirst ? [next, board] : [board, next],
+    nextFirst && boardToo ? h("span", {class: "muted", text: L("A poll: the leaderboard did not change.", "Anket: puan tablosu değişmedi.")}) : null);
 }
 
 function hostReveal(){
   const b = hostBar(), q = hst.quiz.questions[hst.qi], s = hst.stats || {answered: 0};
+  const poll = hst.scored === false || isPollQ(q), anon = !!q.anonymous;
+  const pct = n => (s.answered ? fmtPct(Math.round(100 * n / s.answered)) : "–");
   let answerLine = null, dist;
   if (q.type === "choice"){
+    const good = new Set(poll ? [] : q.multi ? q.correct : [q.correct]);
     const max = Math.max(1, ...s.counts);
-    answerLine = h("p", {class: "answerbox"}, L("Answer: ", "Cevap: "), h("span", {class: "ok", text: LETTERS[q.correct] + " · " + q.options[q.correct]}));
-    dist = h("div", {class: "bars"}, q.options.map((o, i) => h("div", {class: "barrow" + (i === q.correct ? " ok" : "")},
-      h("span", {class: "name"}, h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: o})),
+    if (!poll) answerLine = h("p", {class: "answerbox"}, q.multi && good.size > 1 ? L("Answers: ", "Cevaplar: ") : L("Answer: ", "Cevap: "),
+      h("span", {class: "ok", text: [...good].sort((x, y) => x - y).map(i => LETTERS[i] + " · " + q.options[i]).join(", ")}));
+    dist = h("div", null, h("div", {class: "bars"}, q.options.map((o, i) => h("div", {class: "barrow" + (good.has(i) ? " ok" : "")},
+      h("span", {class: "name"}, h("span", {class: "opt-letter c" + i, text: LETTERS[i]}), h("span", {text: (good.has(i) ? "✓ " : "") + o})),
       h("span", {class: "track"}, h("i", {style: `width:${100 * s.counts[i] / max}%`})),
-      h("span", {class: "c", text: fmtInt(s.counts[i])}))));
+      h("span", {class: "c", text: fmtInt(s.counts[i])}), h("span", {class: "c pc", text: pct(s.counts[i])})))),
+      h("p", {class: "muted", style: "margin-top:10px", text: L(`${s.answered} answered`, `${s.answered} kişi cevapladı`)
+        + (q.multi ? L(" · several answers allowed: % of players who ticked each", " · birden fazla seçilebilir: her seçeneği işaretleyenlerin yüzdesi") : "")}));
   } else if (q.type === "text"){
-    const scored = q.accept.length > 0;
-    if (scored) answerLine = h("p", {class: "answerbox"}, L("Answer: ", "Cevap: "), h("span", {class: "ok", text: q.accept.join(" / ")}));
+    if (!poll) answerLine = h("p", {class: "answerbox"}, L("Answer: ", "Cevap: "), h("span", {class: "ok", text: q.accept.join(" / ")}));
     const groups = (s.groups || []).slice(0, 40);
     dist = groups.length ? h("div", {class: "words"}, groups.map(g => h("span", {class: "word" + (g.correct ? " ok" : "")}, g.text, g.count > 1 ? h("small", {text: "×" + g.count}) : null)))
       : h("p", {class: "muted", text: L("No answers.", "Cevap yok.")});
   } else {
     const unit = q.type === "percent" ? null : q.unit;
     const fmtA = v => q.type === "percent" ? fmtPct(v) : fmtNum(v) + (unit ? " " + unit : "");
-    answerLine = h("p", {class: "answerbox"}, L("Answer: ", "Cevap: "), h("span", {class: "ok", text: fmtA(q.answer)}));
-    dist = h("div", null, histogram(q, s, hst.tolerance, fmtA),
-      h("p", {class: "muted", text: L(`${s.answered} answers`, `${s.answered} cevap`) + (s.avg != null ? " · " + L("average ", "ortalama ") + fmtA(Math.round(s.avg * 10) / 10) + " · " + L("median ", "medyan ") + fmtA(s.median) : "")}));
+    if (!poll) answerLine = h("p", {class: "answerbox"}, L("Answer: ", "Cevap: "), h("span", {class: "ok", text: fmtA(q.answer)}));
+    const bandArr = poll ? null : (hst.band || [q.answer - hst.tolerance, q.answer + hst.tolerance]);
+    dist = h("div", null, histogram(q, s, bandArr, fmtA, poll),
+      h("p", {class: "muted", text: L(`${s.answered} answers`, `${s.answered} cevap`) + (s.avg != null ? " · " + L("average ", "ortalama ") + fmtA(Math.round(s.avg * 10) / 10) + " · " + L("median ", "medyan ") + fmtA(s.median) : "")
+        + (bandArr ? " · " + L("points from ", "puan aralığı ") + fmtA(bandArr[0]) + L(" to ", " – ") + fmtA(bandArr[1]) : "")}));
   }
-  const gains = hst.closest ? hst.closest.map(c => ({name: c.name, gained: c.gained, extra: q.type === "percent" ? fmtPct(c.guess) : fmtNum(c.guess)}))
-    : hst.players.filter(p => p.gained > 0).sort((a, c) => c.gained - a.gained).slice(0, 5).map(p => ({name: p.name, gained: p.gained}));
-  const side = (q.type !== "text" || q.accept.length) ? h("div", {class: "card"},
-    h("p", {class: "lbl", text: hst.closest ? L("Closest guesses", "En yakın tahminler") : L("Points this round", "Bu turun puanları")}),
-    gains.length ? h("ol", {class: "podlist"}, gains.map(g => h("li", null, h("span", {class: "grow", text: g.name}), g.extra ? h("span", {class: "muted", text: g.extra}) : null, h("span", {class: "t", text: "+" + fmtInt(g.gained)}))))
-      : h("p", {class: "muted", text: L("Nobody scored on this one.", "Bu soruda kimse puan alamadı.")})) : null;
+  // names next to answers or points only when the question is neither a poll nor anonymous
+  let side = null;
+  if (!poll && !anon){
+    const gains = hst.closest ? hst.closest.map(c => ({name: c.name, gained: c.gained, extra: q.type === "percent" ? fmtPct(c.guess) : fmtNum(c.guess)}))
+      : hst.players.filter(p => p.gained > 0).sort((a, c) => c.gained - a.gained).slice(0, 5).map(p => ({name: p.name, gained: p.gained}));
+    side = h("div", {class: "card"},
+      h("p", {class: "lbl", text: hst.closest ? L("Closest guesses", "En yakın tahminler") : L("Points this round", "Bu turun puanları")}),
+      gains.length ? h("ol", {class: "podlist"}, gains.map(g => h("li", null, h("span", {class: "grow", text: g.name}), g.extra ? h("span", {class: "muted", text: g.extra}) : null, h("span", {class: "t", text: "+" + fmtInt(g.gained)}))))
+        : h("p", {class: "muted", text: L("Nobody scored on this one.", "Bu soruda kimse puan alamadı.")}));
+  } else if (anon && !poll){
+    side = h("div", {class: "card"}, h("p", {class: "lbl", text: L("Anonymous", "Anonim")}),
+      h("p", {class: "muted", text: L("Points were given and are in the totals, but nobody's answer is shown with a name.", "Puanlar verildi ve toplama eklendi, ama kimsenin cevabı isimle gösterilmez.")}));
+  }
   return {el: h("div", {class: "stage hq"}, b.bar, questionHead(q), answerLine,
     h("div", {class: side ? "two" : ""}, h("div", {class: "card"}, dist), side),
     q.note ? h("p", {class: "note", text: q.note}) : null,
-    nextButtons(true)),
+    nextButtons(true, poll)),
   update: b.update};
 }
 
-function histogram(q, s, tol, fmtA){
-  const c = q.answer, guesses = s.guesses || [];
+function histogram(q, s, bandArr, fmtA, poll){
+  const c = poll ? null : q.answer, guesses = s.guesses || [];
   let lo, hi;
   if (q.type === "percent"){ lo = 0; hi = 100; }
-  else {
-    lo = c - 2 * tol; hi = c + 2 * tol;
-    const inside = guesses.filter(g => g >= c - 4 * tol && g <= c + 4 * tol);   // stretch to most guesses, but not to wild outliers
+  else if (poll){
+    lo = guesses.length ? guesses[0] : 0; hi = guesses.length ? guesses[guesses.length - 1] : 1;
+    if (guesses.length > 4){ const q1 = guesses[Math.floor(guesses.length * .05)], q9 = guesses[Math.ceil(guesses.length * .95) - 1], w = (q9 - q1) || 1; lo = Math.max(lo, q1 - w); hi = Math.min(hi, q9 + w); }
+    if (hi === lo){ lo -= 1; hi += 1; }
+  } else {
+    const w = bandArr[1] - bandArr[0];
+    lo = bandArr[0] - w / 2; hi = bandArr[1] + w / 2;
+    const inside = guesses.filter(g => g >= bandArr[0] - 1.5 * w && g <= bandArr[1] + 1.5 * w);   // stretch to most guesses, not to wild outliers
     if (inside.length){ lo = Math.min(lo, Math.min(...inside)); hi = Math.max(hi, Math.max(...inside)); }
+    if (bandArr[0] >= 0 && lo < 0 && !guesses.some(g => g < 0)) lo = 0;   // no negative axis when nothing is negative
     if (hi === lo){ lo -= 1; hi += 1; }
   }
   const NB = 20, bins = new Array(NB).fill(0);
   let outside = 0;
   guesses.forEach(g => { if (g < lo || g > hi){ outside++; return; } bins[Math.min(NB - 1, Math.floor((g - lo) / (hi - lo) * NB))]++; });
   const max = Math.max(1, ...bins), pos = v => (100 * (v - lo) / (hi - lo));
-  const zl = Math.max(0, pos(c - tol)), zr = Math.min(100, pos(c + tol));
+  const zl = bandArr ? Math.max(0, pos(bandArr[0])) : 0, zr = bandArr ? Math.min(100, pos(bandArr[1])) : 0;
   const hist = h("div", {class: "hist"},
-    h("div", {class: "zone", style: `left:${zl}%;width:${zr - zl}%`, title: L("scores points", "puan getiren aralık")}),
+    bandArr ? h("div", {class: "zone", style: `left:${zl}%;width:${zr - zl}%`, title: L("scores points", "puan getiren aralık")}) : null,
     bins.map(n => h("div", {class: "bin", style: `height:${100 * n / max}%`, title: String(n)})),
-    h("div", {class: "mark", style: `left:${pos(c)}%`}, h("span", {text: "✓ " + fmtA(c)})),
+    c != null ? h("div", {class: "mark", style: `left:${pos(c)}%`}, h("span", {text: "✓ " + fmtA(c)})) : null,
     s.avg != null && s.avg >= lo && s.avg <= hi ? h("div", {class: "mark avg", style: `left:${pos(s.avg)}%`}, h("span", {text: "⌀ " + fmtA(Math.round(s.avg * 10) / 10)})) : null);
   return h("div", null, h("div", {class: "hist-wrap"}, hist),
     h("div", {class: "axis"}, h("span", {text: fmtA(lo)}), h("span", {text: fmtA((lo + hi) / 2)}), h("span", {text: fmtA(hi)})),
@@ -676,35 +756,59 @@ let draft = null, edErrors = null, serverOk = null;
 const TYPE_NAMES = () => ({choice: L("Multiple choice", "Çoktan seçmeli"), text: L("Text answer", "Yazılı cevap"), number: L("Number", "Sayı"), percent: L("Percentage", "Yüzde")});
 
 function blank(type){
-  if (type === "choice") return {type, text: "", options: ["", ""], correct: 0, note: ""};
-  if (type === "text") return {type, text: "", accept: [], note: ""};
-  if (type === "number") return {type, text: "", answer: "", unit: "", tolerance: "", note: ""};
-  return {type: "percent", text: "", answer: "", tolerance: "", note: ""};
+  if (type === "choice") return {type, text: "", options: ["", ""], correct: 0, corrects: [0], multi: false, poll: false, anonymous: false, note: ""};
+  if (type === "text") return {type, text: "", accept: [], anonymous: false, note: ""};
+  if (type === "number") return {type, text: "", answer: "", unit: "", tolerance: "", low: "", high: "", poll: false, anonymous: false, note: ""};
+  return {type: "percent", text: "", answer: "", tolerance: "", low: "", high: "", poll: false, anonymous: false, note: ""};
 }
-function fromFile(obj){   // a quiz JSON (ours, or hand-written) -> editor draft
+const str = v => (v == null ? "" : String(v));
+function fromFile(obj){   // a quiz JSON (ours, old or new, or hand-written) -> editor draft
   if (!obj || typeof obj !== "object" || !Array.isArray(obj.questions)) throw new Error(L("This file is not a quiz (no \"questions\" list).", "Bu dosya bir quiz değil (\"questions\" listesi yok)."));
   const qs = obj.questions.slice(0, 100).map(q => {
     const t = ["choice", "text", "number", "percent"].includes(q && q.type) ? q.type : "choice";
     const b = blank(t);
-    b.text = String(q.text || ""); b.note = String(q.note || "");
-    if (t === "choice"){ b.options = Array.isArray(q.options) ? q.options.slice(0, 6).map(String) : ["", ""]; while (b.options.length < 2) b.options.push(""); b.correct = Number.isInteger(q.correct) && q.correct < b.options.length ? q.correct : 0; }
+    b.text = String(q.text || ""); b.note = String(q.note || ""); b.anonymous = q.anonymous === true;
+    if (t === "choice"){
+      b.options = Array.isArray(q.options) ? q.options.slice(0, 6).map(String) : ["", ""]; while (b.options.length < 2) b.options.push("");
+      const okI = i => Number.isInteger(i) && i >= 0 && i < b.options.length;
+      b.multi = q.multi === true;
+      if (b.multi){
+        b.corrects = Array.isArray(q.correct) ? [...new Set(q.correct.filter(okI))].sort((x, y) => x - y) : okI(q.correct) ? [q.correct] : [];
+        b.poll = !b.corrects.length; b.correct = b.corrects.length ? b.corrects[0] : 0;
+      } else {
+        b.poll = q.correct == null;
+        b.correct = okI(q.correct) ? q.correct : 0; b.corrects = [b.correct];
+      }
+    }
     if (t === "text") b.accept = Array.isArray(q.accept) ? q.accept.map(String) : (typeof q.accept === "string" ? q.accept.split("\n") : []);
-    if (t === "number" || t === "percent"){ b.answer = q.answer == null ? "" : String(q.answer); b.tolerance = q.tolerance == null ? "" : String(q.tolerance); }
+    if (t === "number" || t === "percent"){
+      b.poll = q.answer == null || String(q.answer).trim() === "";
+      b.answer = str(q.answer); b.tolerance = str(q.tolerance); b.low = str(q.low); b.high = str(q.high);
+    }
     if (t === "number") b.unit = String(q.unit || "");
     return b;
   });
   return {title: String(obj.title || ""), questions: qs};
 }
-function toFile(d){   // editor draft -> quiz JSON (numbers as numbers)
+function toFile(d){   // editor draft -> quiz JSON (numbers as numbers; new fields only when used, so old quizzes export as before)
+  const num = v => { const x = parseNum(v); return x == null ? v : x; };
+  const has = v => v != null && String(v).trim() !== "";
   return {format: "calculating-love-quiz", version: 1, title: d.title, questions: d.questions.map(q => {
     const o = {type: q.type, text: q.text.trim()};
-    if (q.type === "choice"){ o.options = q.options.map(s => s.trim()); o.correct = q.correct; }
+    if (q.type === "choice"){
+      o.options = q.options.map(s => s.trim());
+      if (q.multi){ o.multi = true; o.correct = q.poll ? [] : [...new Set(q.corrects || [])].sort((x, y) => x - y); }
+      else if (!q.poll) o.correct = q.correct;
+    }
     if (q.type === "text") o.accept = q.accept.map(s => s.trim()).filter(Boolean);
-    if (q.type === "number" || q.type === "percent"){
-      const a = parseNum(q.answer); o.answer = a == null ? q.answer : a;
-      const t = parseNum(q.tolerance); if (String(q.tolerance).trim()) o.tolerance = t == null ? q.tolerance : t;
+    if ((q.type === "number" || q.type === "percent") && !q.poll){
+      o.answer = num(q.answer);
+      if (has(q.tolerance)) o.tolerance = num(q.tolerance);
+      if (has(q.low)) o.low = num(q.low);
+      if (has(q.high)) o.high = num(q.high);
     }
     if (q.type === "number" && q.unit.trim()) o.unit = q.unit.trim();
+    if (q.anonymous) o.anonymous = true;
     if (q.note && q.note.trim()) o.note = q.note.trim();
     return o;
   })};
@@ -712,6 +816,7 @@ function toFile(d){   // editor draft -> quiz JSON (numbers as numbers)
 function validate(d){
   const errs = {};
   const e = (i, m) => { (errs[i] = errs[i] || []).push(m); };
+  const has = v => v != null && String(v).trim() !== "";
   if (!d.questions.length) errs.all = [L("Add at least one question.", "En az bir soru ekle.")];
   d.questions.forEach((q, i) => {
     if (!q.text.trim()) e(i, L("The question text is empty.", "Soru metni boş."));
@@ -719,26 +824,57 @@ function validate(d){
     if (q.type === "choice"){
       if (q.options.some(o => !o.trim())) e(i, L("Fill in every option (or remove the empty ones).", "Her seçeneği doldur (ya da boş olanları sil)."));
       if (q.options.length < 2) e(i, L("At least 2 options.", "En az 2 seçenek."));
+      if (q.multi && !q.poll && !(q.corrects || []).length) e(i, L("Tick at least one correct option (or make it a poll).", "En az bir doğru seçenek işaretle (ya da anket yap)."));
     }
-    if (q.type === "number" || q.type === "percent"){
-      const a = parseNum(q.answer);
-      if (a == null) e(i, L("The correct answer must be a number.", "Doğru cevap bir sayı olmalı."));
-      else if (q.type === "percent" && (a < 0 || a > 100)) e(i, L("The correct answer must be between 0 and 100.", "Doğru cevap 0 ile 100 arasında olmalı."));
-      if (String(q.tolerance).trim()){ const t = parseNum(q.tolerance); if (t == null || t <= 0) e(i, L("The tolerance must be a number above 0 (or empty for the default).", "Tolerans 0'dan büyük bir sayı olmalı (varsayılan için boş bırak).")); }
+    if ((q.type === "number" || q.type === "percent") && !q.poll){
+      const pc = q.type === "percent", a = parseNum(q.answer);
+      const inRange = v => !pc || (v >= 0 && v <= 100);
+      if (a == null) e(i, L("The correct answer must be a number (or tick “no correct answer”).", "Doğru cevap bir sayı olmalı (ya da “doğru cevap yok”u işaretle)."));
+      else if (!inRange(a)) e(i, L("The correct answer must be between 0 and 100.", "Doğru cevap 0 ile 100 arasında olmalı."));
+      if (has(q.tolerance)){ const t = parseNum(q.tolerance); if (t == null || t <= 0) e(i, L("The tolerance must be a number above 0 (or empty for the default).", "Tolerans 0'dan büyük bir sayı olmalı (varsayılan için boş bırak).")); }
+      if (has(q.low)){ const v = parseNum(q.low);
+        if (v == null) e(i, L("The lowest scoring answer must be a number.", "Puan alan en düşük cevap bir sayı olmalı."));
+        else if (!inRange(v)) e(i, L("The lowest scoring answer must be between 0 and 100.", "Puan alan en düşük cevap 0 ile 100 arasında olmalı."));
+        else if (a != null && !(v < a)) e(i, L("The lowest scoring answer must be below the correct answer.", "Puan alan en düşük cevap doğru cevaptan küçük olmalı.")); }
+      if (has(q.high)){ const v = parseNum(q.high);
+        if (v == null) e(i, L("The highest scoring answer must be a number.", "Puan alan en yüksek cevap bir sayı olmalı."));
+        else if (!inRange(v)) e(i, L("The highest scoring answer must be between 0 and 100.", "Puan alan en yüksek cevap 0 ile 100 arasında olmalı."));
+        else if (a != null && !(v > a)) e(i, L("The highest scoring answer must be above the correct answer.", "Puan alan en yüksek cevap doğru cevaptan büyük olmalı.")); }
     }
   });
   return errs;
 }
+// features a quiz needs beyond a 1.0 server (same names as FEATURES in server/quiz_server.py)
+function needs(file){
+  const f = new Set();
+  file.questions.forEach(q => {
+    if (q.anonymous) f.add("anonymous");
+    if (q.type === "choice" && q.multi) f.add("multi");
+    if ((q.type === "choice" && (q.multi ? !(q.correct || []).length : q.correct == null)) || ((q.type === "number" || q.type === "percent") && q.answer == null)) f.add("poll");
+    if (q.low != null || q.high != null) f.add("bounds");
+  });
+  return [...f];
+}
+const FEATURE_NAMES = () => ({anonymous: L("anonymous questions", "anonim sorular"), multi: L("several-answer questions", "çok cevaplı sorular"),
+  poll: L("questions without a correct answer (polls)", "doğru cevabı olmayan sorular (anketler)"), bounds: L("lowest/highest scoring answers", "puan alan en düşük/en yüksek cevap")});
+let serverInfo = null;
 function saveDraft(){ store.set(K_DRAFT, draft); }
 async function loadSample(){
   const r = await fetch(new URL("quiz/sample-quiz.json", location.href).href, {cache: "no-store"});
   if (!r.ok) throw new Error("HTTP " + r.status);
   return fromFile(await r.json());
 }
+function tooOld(missing){
+  const v = serverInfo && serverInfo.version ? serverInfo.version : "?";
+  return L(`The quiz server is older than this page (server version ${v}) and cannot run: ${missing.map(f => FEATURE_NAMES()[f]).join(", ")}. Update it: copy the new server/ folder to the VPS and run "bash install.sh" again (server/README.md, "Updating the server"). Or remove those settings from the quiz.`,
+    `Quiz sunucusu bu sayfadan eski (sunucu sürümü ${v}) ve şunları çalıştıramaz: ${missing.map(f => FEATURE_NAMES()[f]).join(", ")}. Güncelle: yeni server/ klasörünü VPS'e kopyala ve "bash install.sh" komutunu tekrar çalıştır (server/README.md, "Updating the server"). Ya da bu ayarları quizden çıkar.`);
+}
 async function checkServer(out){
   out.textContent = L("Checking the quiz server…", "Quiz sunucusu kontrol ediliyor…"); out.className = "help";
-  try { const j = await call("health", undefined, 6000); serverOk = !!j.ok; }
+  let need = [];
+  try { const j = await call("health", undefined, 6000); serverOk = !!j.ok; serverInfo = j; need = needs(toFile(draft)).filter(f => !(j.features || []).includes(f)); }
   catch (e){ serverOk = false; }
+  if (serverOk && need.length){ out.className = "err"; out.textContent = tooOld(need); return; }
   out.className = serverOk ? "help status saved" : "err";
   out.textContent = serverOk ? L(`✓ Quiz server reachable: ${apiLabel()}`, `✓ Quiz sunucusuna ulaşılıyor: ${apiLabel()}`)
     : L(`✗ Can't reach the quiz server at ${apiLabel()}. Check the address in js/quiz-config.js (or ?api=) and that the server is running.`,
@@ -785,8 +921,14 @@ function drawEditor(){
     if (Object.keys(edErrors).length){ drawEditor(); const first = document.querySelector(".qerr"); if (first) first.scrollIntoView({block: "center"});
       const e2 = document.querySelector("#starterr"); if (e2) e2.textContent = L("Fix the marked questions first.", "Önce işaretli soruları düzelt."); return; }
     edErrors = null; startBtn.disabled = true; startErr.textContent = "";
+    const file = toFile(draft), need = needs(file);
+    if (need.length){   // a 1.0 server would reject these questions or score them wrongly: check before opening a room
+      try { serverInfo = await call("health", undefined, 6000); } catch (e){ startErr.textContent = errText(e); startBtn.disabled = false; return; }
+      const missing = need.filter(f => !(serverInfo.features || []).includes(f));
+      if (missing.length){ startErr.textContent = tooOld(missing); startBtn.disabled = false; return; }
+    }
     try {
-      const r = await call("create", {quiz: toFile(draft)}, 15000);
+      const r = await call("create", {quiz: file}, 15000);
       H = {api: API, room: r.room, key: r.key}; store.set(K_HOST, H);
       hst = r.state; hv = r.state.v; screenKey = null;
       render(); startHost();
@@ -828,7 +970,7 @@ function questionCard(q, i, errs){
   const sel = h("select", {"aria-label": L("Question type", "Soru türü")},
     Object.entries(TYPE_NAMES()).map(([t, name]) => h("option", {value: t, selected: q.type === t, text: name})));
   sel.addEventListener("change", () => {
-    const b = blank(sel.value); b.text = q.text; b.note = q.note;
+    const b = blank(sel.value); b.text = q.text; b.note = q.note; b.anonymous = !!q.anonymous;
     draft.questions[i] = b; saveDraft(); drawEditor();
   });
   const move = d => { const j = i + d; const a = draft.questions; [a[i], a[j]] = [a[j], a[i]]; saveDraft(); drawEditor(); };
@@ -842,19 +984,43 @@ function questionCard(q, i, errs){
   text.addEventListener("input", () => set("text", text.value));
   const field = (label, el, help) => h("div", null, h("label", {class: "lbl", for: el.id, text: label}), el, help ? h("p", {class: "help", style: "margin:4px 0 0", text: help}) : null);
   const inp = (k, attrs) => { const e = h("input", Object.assign({class: "field", id: id + k, value: q[k] == null ? "" : q[k]}, attrs || {})); e.addEventListener("input", () => set(k, e.value)); return e; };
+  const flag = (k, label, help, redraw) => {   // a checkbox option of the question
+    const c = h("input", {type: "checkbox", id: id + "f" + k, "data-flag": k, checked: !!q[k]});
+    c.addEventListener("change", () => {
+      q[k] = c.checked;
+      if (k === "multi" && c.checked && !(q.corrects && q.corrects.length)) q.corrects = q.poll ? [] : [q.correct || 0];
+      if (k === "multi" && !c.checked && q.corrects && q.corrects.length) q.correct = q.corrects[0];
+      saveDraft(); if (redraw) drawEditor();
+    });
+    return h("label", {class: "flag", for: c.id, title: help || null}, c, h("span", {text: label}));
+  };
+  const flags = h("div", {class: "flags"},
+    flag("anonymous", L("Anonymous", "Anonim"), L("The host screen shows only totals and the distribution, never who answered what.", "Sunucu ekranı yalnızca toplamları ve dağılımı gösterir, kimin ne cevap verdiğini asla göstermez.")),
+    q.type === "choice" ? flag("multi", L("Several answers", "Birden fazla cevap"), L("Players can tick several options.", "Oyuncular birden fazla seçenek işaretleyebilir."), true) : null,
+    q.type !== "text" ? flag("poll", L("No correct answer (poll)", "Doğru cevap yok (anket)"), L("Nobody gets points; the host shows the distribution.", "Kimse puan almaz; sunucu dağılımı gösterir."), true) : null);
   let body;
   if (q.type === "choice"){
+    const multi = !!q.multi, poll = !!q.poll;
+    if (multi && !Array.isArray(q.corrects)) q.corrects = [q.correct || 0];
     const rows = q.options.map((o, j) => {
-      const r = h("input", {type: "radio", name: id + "c", checked: q.correct === j, "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`), onchange: () => set("correct", j)});
+      const mark = poll ? null : multi
+        ? h("input", {type: "checkbox", name: id + "m", checked: q.corrects.includes(j), "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`),
+            onchange: ev => { const set_ = new Set(q.corrects); if (ev.target.checked) set_.add(j); else set_.delete(j); q.corrects = [...set_].sort((x, y) => x - y); saveDraft(); }})
+        : h("input", {type: "radio", name: id + "c", checked: q.correct === j, "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`), onchange: () => set("correct", j)});
       const t = h("input", {class: "field", value: o, maxlength: 120, placeholder: L("Option ", "Seçenek ") + LETTERS[j], "aria-label": L("Option ", "Seçenek ") + LETTERS[j]});
       t.addEventListener("input", () => { q.options[j] = t.value; saveDraft(); });
-      return h("div", {class: "optrow"}, h("span", {class: "opt-letter c" + j, text: LETTERS[j]}), r, t,
+      return h("div", {class: "optrow"}, h("span", {class: "opt-letter c" + j, text: LETTERS[j]}), mark, t,
         h("button", {class: "ibtn", type: "button", disabled: q.options.length <= 2, title: L("Remove option", "Seçeneği sil"), "aria-label": L("Remove option", "Seçeneği sil"), text: "✕",
-          onclick: () => { q.options.splice(j, 1); if (q.correct >= q.options.length || q.correct === j) q.correct = 0; else if (q.correct > j) q.correct--; saveDraft(); drawEditor(); }}));
+          onclick: () => {
+            q.options.splice(j, 1);
+            if (q.correct >= q.options.length || q.correct === j) q.correct = 0; else if (q.correct > j) q.correct--;
+            if (Array.isArray(q.corrects)) q.corrects = q.corrects.filter(x => x !== j).map(x => (x > j ? x - 1 : x));
+            saveDraft(); drawEditor(); }}));
     });
     body = h("div", {style: "display:flex;flex-direction:column;gap:8px"},
-      h("p", {class: "lbl", text: L("Options (tick the correct one)", "Seçenekler (doğruyu işaretle)")}), rows,
-      q.options.length < 6 ? h("button", {class: "btn ghost small", type: "button", style: "align-self:flex-start", text: L("+ Option", "+ Seçenek"), onclick: () => { q.options.push(""); saveDraft(); drawEditor(); }}) : null);
+      h("p", {class: "lbl", text: poll ? L("Options (a poll: no correct one)", "Seçenekler (anket: doğrusu yok)") : multi ? L("Options (tick every correct one)", "Seçenekler (her doğruyu işaretle)") : L("Options (tick the correct one)", "Seçenekler (doğruyu işaretle)")}), rows,
+      q.options.length < 6 ? h("button", {class: "btn ghost small", type: "button", style: "align-self:flex-start", text: L("+ Option", "+ Seçenek"), onclick: () => { q.options.push(""); saveDraft(); drawEditor(); }}) : null,
+      multi && !poll ? h("p", {class: "help", text: L("Points: 1000 × (right ticks − wrong ticks) ÷ number of correct options, never below 0.", "Puan: 1000 × (doğru işaret − yanlış işaret) ÷ doğru seçenek sayısı, 0'ın altına inmez.")}) : null);
   } else if (q.type === "text"){
     const ta = h("textarea", {class: "field", id: id + "a", rows: 3, value: q.accept.join("\n"), placeholder: L("one accepted answer per line", "her satıra bir kabul edilen cevap")});
     ta.addEventListener("input", () => set("accept", ta.value.split("\n")));
@@ -862,16 +1028,21 @@ function questionCard(q, i, errs){
       "Her satıra bir tane. Büyük/küçük harf, fazla boşluk ve I/İ/ı fark etmez. Açık soru için boş bırak: puan yok, cevaplar ekranda gösterilir."));
   } else {
     const pc = q.type === "percent";
-    body = h("div", {class: "grid3"},
-      field(L("Correct answer", "Doğru cevap") + (pc ? " (0–100)" : ""), inp("answer", {inputmode: "decimal"})),
-      pc ? h("div") : field(L("Unit (optional)", "Birim (isteğe bağlı)"), inp("unit", {maxlength: 20, placeholder: L("e.g. km", "ör. km")})),
-      field(L("Tolerance (optional)", "Tolerans (isteğe bağlı)"), inp("tolerance", {inputmode: "decimal", placeholder: pc ? "25" : L("half the answer", "cevabın yarısı")}),
-        L("Exact = 1000 points, falling to 0 at this distance from the answer.", "Tam isabet 1000 puan; cevaptan bu kadar uzakta 0'a iner.")));
+    const unit = pc ? null : field(L("Unit (optional)", "Birim (isteğe bağlı)"), inp("unit", {maxlength: 20, placeholder: L("e.g. km", "ör. km")}));
+    body = q.poll ? h("div", {class: "grid3"}, unit, h("p", {class: "help", style: "align-self:end", text: L("A poll: no correct answer, no points. The host shows a histogram with the average and median.", "Anket: doğru cevap yok, puan yok. Sunucu ortalama ve medyanla bir histogram gösterir.")}))
+      : h("div", null, h("div", {class: "grid3"},
+        field(L("Correct answer", "Doğru cevap") + (pc ? " (0–100)" : ""), inp("answer", {inputmode: "decimal"})),
+        unit,
+        field(L("Tolerance (optional)", "Tolerans (isteğe bağlı)"), inp("tolerance", {inputmode: "decimal", placeholder: pc ? "25" : L("half the answer", "cevabın yarısı")})),
+        field(L("Lowest scoring answer (optional)", "Puan alan en düşük cevap (isteğe bağlı)"), inp("low", {inputmode: "decimal", placeholder: L("answer − tolerance", "cevap − tolerans")})),
+        field(L("Highest scoring answer (optional)", "Puan alan en yüksek cevap (isteğe bağlı)"), inp("high", {inputmode: "decimal", placeholder: L("answer + tolerance", "cevap + tolerans")}))),
+        h("p", {class: "help", style: "margin-top:6px", text: L("Exact = 1000 points, falling in a straight line to 0 at the lowest and highest scoring answers (when empty: the answer ∓ the tolerance). Outside them: 0.",
+          "Tam isabet 1000 puan; puan alan en düşük ve en yüksek cevaba doğru düz bir çizgiyle 0'a iner (boşsa: cevap ∓ tolerans). Dışında: 0.")}));
   }
   const note = h("input", {class: "field", id: id + "n", maxlength: 400, value: q.note || "", placeholder: L("e.g. the source, shown with the answer", "ör. kaynak, cevapla birlikte gösterilir")});
   note.addEventListener("input", () => set("note", note.value));
   return h("section", {class: "card qcard", "aria-label": L("Question ", "Soru ") + (i + 1)}, head,
-    field(L("Question", "Soru"), text), body,
+    field(L("Question", "Soru"), text), flags, body,
     field(L("Note on the answer screen (optional)", "Cevap ekranında not (isteğe bağlı)"), note),
     errs ? h("p", {class: "qerr", text: errs.join(" ")}) : null);
 }

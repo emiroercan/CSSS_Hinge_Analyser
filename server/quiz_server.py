@@ -11,7 +11,7 @@ their points. The snapshot holds host keys and player tokens: it is written with
 API: every call is a "simple" CORS request (GET, or POST with a text/plain JSON body, no custom headers), so
 browsers send no preflight. Secrets travel in the body, never in the URL.
 
-    GET  /api/health                                  {ok, rooms, version}
+    GET  /api/health                                  {ok, rooms, version, features}
     POST /api/create   {quiz}                         {room, key, state}           host creates a room
     POST /api/host     {room, key, v}                 host state, or {v, same}     host poll
     POST /api/action   {room, key, action, ...}       host state                   start|reveal|board|next|end|kick|close
@@ -39,7 +39,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-VERSION = "1.0"
+VERSION = "1.1"
+# what this server can do beyond 1.0; quiz.html reads it from /api/health before it opens a room
+FEATURES = ["bounds", "anonymous", "multi", "poll"]
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
 CODE_LEN = 5
 NAME_MAX = 30
@@ -125,6 +127,7 @@ def parse_number(x, what="number"):
 
 
 def tolerance(q):
+    """The symmetric tolerance: explicit, else 25 for a percent, else half the answer (1 when the answer is 0)."""
     if q.get("tolerance"):
         return q["tolerance"]
     if q["type"] == "percent":
@@ -132,39 +135,95 @@ def tolerance(q):
     return abs(q["answer"]) / 2 if q["answer"] != 0 else 1
 
 
-def closeness_points(guess, correct, tol):
-    """round(1000 * max(0, 1 - |guess - correct| / tol)), with exact arithmetic and halves rounded up."""
-    r = 1 - abs(Fraction(guess) - Fraction(correct)) / Fraction(tol)
+def band(q):
+    """(lowest, highest) answer that still earns points: the bounds `low` / `high` when set, else answer -/+ tolerance."""
+    lo, hi = q.get("low"), q.get("high")
+    if lo is None or hi is None:
+        t = tolerance(q)
+        if lo is None:
+            lo = q["answer"] - t
+        if hi is None:
+            hi = q["answer"] + t
+    return lo, hi
+
+
+def half_up(x):
+    return math.floor(x + Fraction(1, 2))
+
+
+def closeness_points(guess, correct, lo, hi):
+    """1000 at the answer, falling linearly to 0 at `lo` (below) and at `hi` (above); 0 outside. Exact arithmetic,
+    halves rounded up. With lo = correct - tol and hi = correct + tol this is round(1000 * max(0, 1 - |g - c| / tol))."""
+    g, c = Fraction(guess), Fraction(correct)
+    if g == c:
+        return 1000
+    edge = Fraction(lo) if g < c else Fraction(hi)
+    r = (g - edge) / (c - edge)      # 1 at the answer, 0 at the bound, negative beyond it
     if r <= 0:
         return 0
-    return math.floor(Fraction(1000) * r + Fraction(1, 2))
+    return half_up(1000 * r)
+
+
+def scored(q):
+    """False for a question without a correct answer (a poll, or an open text question): 0 points for everyone."""
+    t = q["type"]
+    if t == "choice":
+        return bool(q.get("correct")) if q.get("multi") else q.get("correct") is not None
+    if t == "text":
+        return bool(q["accept"])
+    return q.get("answer") is not None
 
 
 def score(q, answer):
-    """(points, correct) for one answer. points is None for an open (unscored) text question."""
+    """(points, correct) for one answer. (None, None) for an unscored question."""
+    if not scored(q):
+        return None, None
     t = q["type"]
     if t == "choice":
+        if q.get("multi"):
+            good = set(q["correct"])
+            picks = set(answer)
+            hits, wrong = len(picks & good), len(picks - good)
+            return half_up(Fraction(1000 * max(0, hits - wrong), len(good))), picks == good
         ok = answer == q["correct"]
         return (1000 if ok else 0), ok
     if t == "text":
-        if not q["accept"]:
-            return None, None
         ok = fold(answer) in {fold(a) for a in q["accept"]}
         return (1000 if ok else 0), ok
-    p = closeness_points(answer, q["answer"], tolerance(q))
-    return p, answer == q["answer"]
+    lo, hi = band(q)
+    return closeness_points(answer, q["answer"], lo, hi), answer == q["answer"]
 
 
 def correct_display(q):
+    if not scored(q):
+        return None
     t = q["type"]
     if t == "choice":
-        return q["correct"]
+        return list(q["correct"]) if q.get("multi") else q["correct"]
     if t == "text":
-        return q["accept"][0] if q["accept"] else None
+        return q["accept"][0]
     return q["answer"]
 
 
+def features(q):
+    """Features of a question that a 1.0 server did not have (the page checks /api/health for them)."""
+    f = set()
+    if q.get("anonymous"):
+        f.add("anonymous")
+    if q["type"] == "choice" and q.get("multi"):
+        f.add("multi")
+    if q["type"] != "text" and not scored(q):
+        f.add("poll")
+    if q.get("low") is not None or q.get("high") is not None:
+        f.add("bounds")
+    return f
+
+
 # ---------------------------------------------------------------- quiz validation
+
+def is_blank(x):
+    return x is None or (isinstance(x, str) and not x.strip())
+
 
 def validate_quiz(quiz):
     if not isinstance(quiz, dict):
@@ -185,18 +244,33 @@ def validate_quiz(quiz):
             if t not in TYPES:
                 raise Err(400, "bad_quiz", "type must be one of " + ", ".join(TYPES))
             r = {"type": t, "text": clean_str(q.get("text"), QUESTION_TEXT_MAX, "the question text"),
-                 "note": clean_str(q.get("note", ""), NOTE_MAX, "the note", allow_empty=True)}
+                 "note": clean_str(q.get("note", ""), NOTE_MAX, "the note", allow_empty=True),
+                 "anonymous": q.get("anonymous") is True}
             if t == "choice":
                 opts = q.get("options")
                 if not isinstance(opts, list) or not 2 <= len(opts) <= 6:
                     raise Err(400, "bad_quiz", "needs 2 to 6 options")
                 r["options"] = [clean_str(o, OPTION_MAX, f"option {j + 1}") for j, o in enumerate(opts)]
                 c = q.get("correct")
-                if isinstance(c, bool) or not isinstance(c, int) or not 0 <= c < len(opts):
-                    raise Err(400, "bad_quiz", "mark which option is correct")
-                r["correct"] = c
+                ok_idx = lambda x: not isinstance(x, bool) and isinstance(x, int) and 0 <= x < len(opts)
+                if q.get("multi") is True:
+                    r["multi"] = True
+                    if c is None:
+                        c = []
+                    if ok_idx(c):
+                        c = [c]
+                    if not isinstance(c, list) or not all(ok_idx(x) for x in c) or len(set(c)) != len(c):
+                        raise Err(400, "bad_quiz", "the correct options must be a list of option numbers (0 = the first)")
+                    r["correct"] = sorted(c)          # [] = a poll
+                else:
+                    r["multi"] = False
+                    if c is not None and not ok_idx(c):
+                        raise Err(400, "bad_quiz", "mark which option is correct (or none, for a poll)")
+                    r["correct"] = c                  # None = a poll
             elif t == "text":
                 acc = q.get("accept", [])
+                if acc is None:
+                    acc = []
                 if isinstance(acc, str):
                     acc = acc.split("\n")
                 if not isinstance(acc, list) or len(acc) > ACCEPT_MAX:
@@ -204,24 +278,35 @@ def validate_quiz(quiz):
                 acc = [clean_str(a, TEXT_ANSWER_MAX, "an accepted answer", allow_empty=True) for a in acc]
                 r["accept"] = [a for a in acc if a]
             else:
-                try:
-                    a = parse_number(q.get("answer"), "the correct answer")
-                except Err:
-                    raise Err(400, "bad_quiz", "the correct answer must be a number")
-                if t == "percent" and not 0 <= a <= 100:
-                    raise Err(400, "bad_quiz", "the correct answer must be between 0 and 100")
-                r["answer"] = a
-                tol = q.get("tolerance")
-                if tol not in (None, "", 0):
-                    try:
-                        tol = parse_number(tol, "the tolerance")
-                    except Err:
-                        raise Err(400, "bad_quiz", "the tolerance must be a number")
-                    if tol <= 0:
-                        raise Err(400, "bad_quiz", "the tolerance must be more than 0")
-                    r["tolerance"] = tol
                 if t == "number":
                     r["unit"] = clean_str(q.get("unit", ""), UNIT_MAX, "the unit", allow_empty=True)
+                if is_blank(q.get("answer")):
+                    r["answer"] = None                # a poll: bounds and tolerance do not apply
+                else:
+                    def num(key, what):
+                        try:
+                            return parse_number(q.get(key), what)
+                        except Err:
+                            raise Err(400, "bad_quiz", f"{what} must be a number")
+                    a = num("answer", "the correct answer")
+                    if t == "percent" and not 0 <= a <= 100:
+                        raise Err(400, "bad_quiz", "the correct answer must be between 0 and 100")
+                    r["answer"] = a
+                    if not is_blank(q.get("tolerance")) and q.get("tolerance") != 0:
+                        tol = num("tolerance", "the tolerance")
+                        if tol <= 0:
+                            raise Err(400, "bad_quiz", "the tolerance must be more than 0")
+                        r["tolerance"] = tol
+                    for key, what in (("low", "the lowest answer that scores"), ("high", "the highest answer that scores")):
+                        if not is_blank(q.get(key)):
+                            v = num(key, what)
+                            if t == "percent" and not 0 <= v <= 100:
+                                raise Err(400, "bad_quiz", f"{what} must be between 0 and 100")
+                            if key == "low" and not v < a:
+                                raise Err(400, "bad_quiz", f"{what} must be below the correct answer")
+                            if key == "high" and not v > a:
+                                raise Err(400, "bad_quiz", f"{what} must be above the correct answer")
+                            r[key] = v
             out.append(r)
         except Err as e:
             raise Err(400, "bad_quiz", f"{n}: {e.message}")
@@ -293,6 +378,7 @@ def ranking(r):
 
 
 def answer_stats(r, qi):
+    """Aggregates only (no names): counts per option, grouped texts, or the sorted guesses with average and median."""
     q = r["quiz"]["questions"][qi]
     ans = r["answers"].get(str(qi), {})
     vals = [ans[pid] for pid in r["players"] if pid in ans]
@@ -300,7 +386,8 @@ def answer_stats(r, qi):
     if q["type"] == "choice":
         counts = [0] * len(q["options"])
         for a in vals:
-            counts[a] += 1
+            for x in (a if isinstance(a, list) else [a]):
+                counts[x] += 1
         s["counts"] = counts
     elif q["type"] == "text":
         groups = {}
@@ -320,10 +407,12 @@ def answer_stats(r, qi):
 
 
 def public_question(q, qi, count):
-    """What a player may see while a question is open: never the answer, the accepted texts or the tolerance."""
-    p = {"i": qi, "count": count, "type": q["type"], "text": q["text"]}
+    """What a player may see while a question is open: never the answer, the accepted texts, the tolerance or bounds."""
+    p = {"i": qi, "count": count, "type": q["type"], "text": q["text"],
+         "anonymous": bool(q.get("anonymous")), "poll": not scored(q)}
     if q["type"] == "choice":
         p["options"] = list(q["options"])
+        p["multi"] = bool(q.get("multi"))
     if q["type"] == "number":
         p["unit"] = q.get("unit", "")
     if q["type"] == "text":
@@ -334,21 +423,27 @@ def public_question(q, qi, count):
 def host_state(r):
     qs = r["quiz"]["questions"]
     qi, ph = r["qi"], r["phase"]
+    q = qs[qi]
+    anon = bool(q.get("anonymous")) and ph in ("reveal", "board")
     rank = ranking(r)
-    last = r["points"].get(str(qi), {}) if ph in ("reveal", "board") else {}
+    # an anonymous question: no per-player points for it either (they would tell who answered what)
+    last = r["points"].get(str(qi), {}) if ph in ("reveal", "board") and not anon else {}
     cur = r["answers"].get(str(qi), {}) if ph in ("question", "reveal", "board") else {}
     players = [{"id": pid, "name": r["players"][pid]["name"], "total": tot, "rank": rk,
                 "answered": pid in cur, "gained": last.get(pid)} for pid, tot, rk in rank]
     st = {"v": r["v"], "room": r["code"], "phase": ph, "qi": qi, "count": len(qs), "quiz": r["quiz"],
-          "players": players, "maxPlayers": CONF["max_players"], "answered": sum(1 for pid in cur if pid in r["players"])}
+          "players": players, "maxPlayers": CONF["max_players"], "answered": sum(1 for pid in cur if pid in r["players"]),
+          "scored": scored(q)}
     if ph in ("reveal", "board"):
         st["stats"] = answer_stats(r, qi)
-        if qs[qi]["type"] in ("number", "percent"):
-            st["tolerance"] = tolerance(qs[qi])
-            ans = r["answers"].get(str(qi), {})
-            st["closest"] = sorted(({"name": r["players"][pid]["name"], "guess": ans[pid], "gained": last.get(pid, 0)}
-                                    for pid in ans if pid in r["players"]),
-                                   key=lambda x: (-x["gained"], abs(x["guess"] - qs[qi]["answer"]), fold(x["name"])))[:5]
+        if q["type"] in ("number", "percent") and scored(q):
+            st["tolerance"] = tolerance(q)
+            st["band"] = list(band(q))
+            if not anon:
+                ans = r["answers"].get(str(qi), {})
+                st["closest"] = sorted(({"name": r["players"][pid]["name"], "guess": ans[pid], "gained": last.get(pid, 0)}
+                                        for pid in ans if pid in r["players"]),
+                                       key=lambda x: (-x["gained"], abs(x["guess"] - q["answer"]), fold(x["name"])))[:5]
     return st
 
 
@@ -368,18 +463,25 @@ def player_state(r, pid):
         a = r["answers"].get(str(qi), {}).get(pid)
         st["answer"] = a
         if ph in ("reveal", "board"):   # only now: the correct answer and this player's result
+            sc = scored(q)
             pts = r["points"].get(str(qi), {}).get(pid)
-            res = {"answered": a is not None, "points": pts if a is not None else (None if q["type"] == "text" and not q["accept"] else 0),
+            res = {"answered": a is not None, "points": (pts if a is not None else 0) if sc else None,
                    "correct": None, "answer": correct_display(q)}
-            if a is not None and pts is not None:
+            if a is not None and sc:
                 res["correct"] = score(q, a)[1]
+            s = answer_stats(r, qi)    # aggregates only: never another player's answer
+            res["count"] = s["answered"]
             if q["type"] in ("number", "percent"):
-                if a is not None:
+                if a is not None and sc:
                     res["diff"] = abs(a - q["answer"])
-                s = answer_stats(r, qi)
                 res["avg"] = s.get("avg")
-            if q["type"] == "text" and not q["accept"]:
-                res["open"] = True
+                res["median"] = s.get("median")
+            if q["type"] == "choice":
+                res["counts"] = s["counts"]
+            if not sc:
+                res["poll"] = True
+                if q["type"] == "text":
+                    res["open"] = True
             st["result"] = res
     if ph == "final":
         st["podium"] = [{"name": r["players"][p]["name"], "total": t, "rank": k} for p, t, k in rank if k <= 3][:10]
@@ -508,7 +610,12 @@ def do_answer(body):
         q = r["quiz"]["questions"][r["qi"]]
         a = body.get("answer")
         t = q["type"]
-        if t == "choice":
+        if t == "choice" and q.get("multi"):
+            ok_idx = lambda x: not isinstance(x, bool) and isinstance(x, int) and 0 <= x < len(q["options"])
+            if not isinstance(a, list) or not all(ok_idx(x) for x in a):
+                raise Err(400, "bad_answer", "pick options from the list")
+            a = sorted(set(a))                   # [] (nothing ticked) is allowed and scores 0
+        elif t == "choice":
             if isinstance(a, bool) or not isinstance(a, int) or not 0 <= a < len(q["options"]):
                 raise Err(400, "bad_answer", "pick one of the options")
         elif t == "text":
@@ -649,7 +756,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/health", "/api/health/", "/health"):
             with LOCK:
                 n = len(ROOMS)
-            return self.send_json(200, {"ok": True, "service": "quiz", "version": VERSION, "rooms": n, "time": int(now())})
+            return self.send_json(200, {"ok": True, "service": "quiz", "version": VERSION, "features": FEATURES,
+                                        "rooms": n, "time": int(now())})
         if path.startswith("/api/"):
             return self.send_json(404, {"error": "not_found", "message": "unknown API path"})
         if not CONF["static"]:

@@ -12,7 +12,12 @@
     {
       "type": "choice",
       "text": "Aynı veride ilk mesajların ne kadarına cevap geliyor?",
-      "options": ["Yaklaşık %10'una", "Yaklaşık %25'ine", "Yaklaşık yarısına", "Yaklaşık %90'ına"],
+      "options": [
+        "Yaklaşık %10'una",
+        "Yaklaşık %25'ine",
+        "Yaklaşık yarısına",
+        "Yaklaşık %90'ına"
+      ],
       "correct": 2,
       "note": "Zhang & Yasseri: ilk mesajların yaklaşık yarısı cevap alıyor."
     },
@@ -34,7 +39,12 @@
     {
       "type": "text",
       "text": "\"İlk %37'yi geç, sonra öncekilerin hepsinden iyi olan ilk kişiyi seç\" kuralı hangi problemin çözümü?",
-      "accept": ["Sekreter problemi", "Sekreter", "Secretary problem", "Secretary"],
+      "accept": [
+        "Sekreter problemi",
+        "Sekreter",
+        "Secretary problem",
+        "Secretary"
+      ],
       "note": "Sekreter problemi: ilk 1/e ≈ %37 geçilir."
     },
     {
@@ -49,6 +59,33 @@
       "answer": 86,
       "tolerance": 20,
       "note": "Standart kazançlarla eşik 6/7 ≈ %86: ancak bundan daha eminsen açıl."
+    },
+    {
+      "type": "choice",
+      "text": "Hangileri doğru? (birden fazla seçebilirsin)",
+      "multi": true,
+      "options": [
+        "Zhang & Yasseri: konuşmaların çoğunu erkekler başlatıyor",
+        "Zhang & Yasseri: ilk mesajların yaklaşık yarısı cevap alıyor",
+        "Sekreter problemi: adayların ilk yarısını geçmelisin",
+        "Rosenfeld ve ark.: 2017'de tanışan heteroseksüel çiftlerin çoğu internette tanıştı"
+      ],
+      "correct": [
+        0,
+        1
+      ],
+      "note": "Doğrular: %79'unu erkekler başlatıyor; ilk mesajların yaklaşık yarısı cevap alıyor. Yanlışlar: sekreter probleminde ilk %37 geçilir; internette tanışanlar %39. (Örnek soru: düzenle ya da sil.)"
+    },
+    {
+      "type": "choice",
+      "text": "Anonim anket: hiç flört uygulaması kullandın mı?",
+      "anonymous": true,
+      "options": [
+        "Hayır, hiç",
+        "Evet, eskiden",
+        "Evet, hâlâ kullanıyorum"
+      ],
+      "note": "Anonim anket: doğru cevap yok, puan yok; kimin ne seçtiği görünmez."
     },
     {
       "type": "text",
