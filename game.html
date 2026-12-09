@@ -34,12 +34,25 @@ button,input{font:inherit;color:inherit}
 .sum{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
 .sum dt{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
 .sum dd{margin:0;font:600 23px/1.2 var(--display)}
+.sum dd.note{font:500 12.5px/1.2 var(--body);color:var(--muted);margin-top:1px}
+.tr{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px 28px}
+.modes{display:flex;gap:2px;padding:3px;border:1.5px solid var(--line);border-radius:999px;background:var(--card)}
+.modes button{border:0;background:transparent;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
+.modes button:hover{color:var(--ink)}
+.modes button[aria-pressed="true"]{background:var(--ink);color:var(--card)}
+@media (max-width:600px){.tr{display:contents}.modes{order:-1;flex:1 0 100%}.modes button{flex:1}}
 </style>
 <header class="top">
-  <h1>Biz şimdi neyiz?</h1>
-  <dl class="sum" aria-live="polite">
-    <div><dt>Eşik</dt><dd id="s-tip"></dd></div>
-  </dl>
+  <h1 id="title">Biz şimdi neyiz?</h1>
+  <div class="tr">
+    <div class="modes" role="group" aria-label="Oyun seç">
+      <button type="button" id="mode-dtr" aria-pressed="true">Biz şimdi neyiz?</button>
+      <button type="button" id="mode-pd" aria-pressed="false">Mahkûm ikilemi</button>
+    </div>
+    <dl class="sum" aria-live="polite">
+      <div><dt>Eşik</dt><dd id="s-tip"></dd><dd class="note" id="s-note" hidden></dd></div>
+    </dl>
+  </div>
 </header>
 
 <style>
@@ -60,6 +73,7 @@ button,input{font:inherit;color:inherit}
 .cell{position:relative;container-type:inline-size;aspect-ratio:4/3;width:100%;min-width:0;border:2px solid var(--line);border-radius:12px;background-color:var(--paper);display:flex;flex-direction:column;transition:border-color .15s,background-color .15s}
 .cap{flex:none;min-height:42px;display:flex;align-items:center;justify-content:center;text-align:center;padding:5px 6px 0;font-weight:600;font-size:clamp(11.5px,6.6cqw,14.5px);line-height:1.2;white-space:pre-line;position:relative;z-index:1;pointer-events:none}
 .cap textarea{display:none;width:100%;height:37px;resize:none;text-align:center;font:inherit;color:inherit;background:var(--card);border:1.5px solid var(--muted);border-radius:6px;padding:0 4px;pointer-events:auto}
+.pd .cap .txt{text-wrap:balance}
 .editing .cap textarea{display:block}
 .editing .cap .txt{display:none}
 .pa{position:relative;flex:1 0 auto;min-height:78px;
@@ -95,24 +109,27 @@ button,input{font:inherit;color:inherit}
 .key li{display:flex;align-items:center;gap:7px}
 .ul{width:18px;height:0;border-bottom:4px solid var(--ink)}
 .sq{width:14px;height:14px;border-radius:4px;background:var(--eq-bg);border:2px solid var(--eq)}
+.key li[hidden]{display:none}
+.key .unit{color:var(--ink);font-weight:600}
 @media (max-width:480px){.who.p1{display:none}.mx{gap:8px}.lab.row{font-size:14px}}
 </style>
 <div class="cols">
   <section class="card" id="mxcard" aria-label="Kazanç matrisi">
     <div class="bar" id="presets" role="group" aria-label="Kazanç setleri"></div>
     <div class="mx" id="mx">
-      <div class="who p2" style="grid-row:1">Oyuncu 2</div>
-      <div class="lab" style="grid-column:3;grid-row:2">Açıl</div>
-      <div class="lab" style="grid-column:4;grid-row:2">Belirsiz kal</div>
-      <div class="who p1">Oyuncu 1</div>
-      <div class="lab row" style="grid-column:2;grid-row:3">Açıl</div>
-      <div class="lab row" style="grid-column:2;grid-row:4">Belirsiz kal</div>
+      <div class="who p2" style="grid-row:1" id="who2">Oyuncu 2</div>
+      <div class="lab" style="grid-column:3;grid-row:2" id="mv2-0">Açıl</div>
+      <div class="lab" style="grid-column:4;grid-row:2" id="mv2-1">Belirsiz kal</div>
+      <div class="who p1" id="who1">Oyuncu 1</div>
+      <div class="lab row" style="grid-column:2;grid-row:3" id="mv1-0">Açıl</div>
+      <div class="lab row" style="grid-column:2;grid-row:4" id="mv1-1">Belirsiz kal</div>
     </div>
     <div class="tune" id="tune" role="group" aria-label="Kazançları kaydırarak ayarla"></div>
     <div class="foot">
       <ul class="key">
         <li><span class="ul"></span>En iyi cevap</li>
         <li><span class="sq"></span>Nash dengesi</li>
+        <li id="k-unit" hidden><span><b class="unit">yıl</b> · az olan iyi</span></li>
       </ul>
       <div class="bar"><button class="chip" id="tunebtn" type="button" aria-pressed="false" aria-controls="tune">Kaydırıcılar</button>
       <button class="chip" id="edit" type="button" aria-pressed="false">Düzenle</button></div>
@@ -132,19 +149,19 @@ button,input{font:inherit;color:inherit}
 .bel svg{display:block;width:100%;height:auto;margin-top:6px;cursor:ew-resize;touch-action:pan-y;-webkit-user-select:none;user-select:none}
 .bel svg text{font-family:var(--body);font-size:12px;fill:var(--muted)}
 .ev{display:flex;flex-wrap:wrap;gap:8px 10px;margin:8px 0 0 -12px;font-size:18px}
-.ev span{display:flex;align-items:center;gap:8px;padding:2px 12px;border-radius:999px;font-weight:600}
-.ev span.win{background:var(--eq-bg);color:var(--eq-ink)}
+.ev>span{display:flex;align-items:center;gap:8px;padding:2px 12px;border-radius:999px;font-weight:600}
+.ev>span.win{background:var(--eq-bg);color:var(--eq-ink)}
 .ev b{display:inline-block;min-width:2.6em}
 .ev i{display:inline-block;width:24px;border-top:3px solid var(--p1)}
 .ev i.d{border-top-style:dashed;border-color:var(--ink)}
 </style>
     <section class="card bel" aria-labelledby="h-bel">
       <h3 id="h-bel">Ne kadar emin olmalısın?</h3>
-      <label for="belief"><b class="num" id="b-q"></b> ihtimalle açılır</label>
+      <label for="belief"><b class="num" id="b-q"></b> <span id="b-qt">ihtimalle açılır</span></label>
       <input type="range" id="belief" min="0" max="100" step="1" value="60">
       <p class="ev" aria-live="polite">
-        <span id="b-d"><i></i>Açıl <b class="num" id="b-dv"></b></span>
-        <span id="b-v"><i class="d"></i>Belirsiz kal <b class="num" id="b-vv"></b></span>
+        <span id="b-d"><i></i><span id="b-dn">Açıl</span> <b class="num" id="b-dv"></b></span>
+        <span id="b-v"><i class="d"></i><span id="b-vn">Belirsiz kal</span> <b class="num" id="b-vv"></b></span>
       </p>
       <svg id="chart" viewBox="0 0 520 360" role="img" aria-label="Oyuncu 2'nin açılma ihtimaline göre Oyuncu 1'in her hamleden beklenen kazancı"></svg>
     </section>
@@ -154,34 +171,69 @@ button,input{font:inherit;color:inherit}
 </div>
 <script>
 (function(){
-  var PRESETS=[
-    {name:"Standart",pay:[[[3,3],[-5,2]],[[2,-5],[1,1]]]},
-    {name:"Hafif ret",pay:[[[3,3],[-1,2]],[[2,-1],[1,1]]]},
-    {name:"Situationship Kazanır",pay:[[[3,3],[-5,5]],[[5,-5],[1,1]]]},
-    {name:"İlişki Kazanır",pay:[[[3,3],[1,2]],[[2,1],[0,0]]]}
-  ];
-  var NAME=[["İkisi de açılır","1 açılır, 2 belirsiz kalır"],["1 belirsiz kalır, 2 açılır","İkisi de belirsiz kalır"]];
-  var SHORT=[["İkisi de açılır","1 açılır, 2 belirsiz"],["1 belirsiz, 2 açılır","İkisi de belirsiz"]];
-  var state={pay:JSON.parse(JSON.stringify(PRESETS[0].pay)),sel:null,q:60,editing:false,tune:false,v:2,labels:[["İki taraf da açıldı\nİlişki","Biz açıldık"],["O bize açıldı","Situationship"]]};
+  /* ---------- the two games ----------
+     Each mode keeps its own defaults here: presets (first one is the default numbers), captions, names.
+     pay[r][c] = [Oyuncu 1's number, Oyuncu 2's number]; r = Oyuncu 1's move, c = Oyuncu 2's move (first move = cooperative one).
+     sign: +1 means bigger is better (payoffs); -1 means smaller is better (years in prison: payoff = -years). */
+  var MODES={
+    dtr:{
+      title:"Biz şimdi neyiz?", sign:1, min:-10, max:10, unit:"",
+      players:["Oyuncu 1","Oyuncu 2"], moves:["Açıl","Belirsiz kal"],
+      presets:[
+        {name:"Standart",pay:[[[3,3],[-5,2]],[[2,-5],[1,1]]]},
+        {name:"Hafif ret",pay:[[[3,3],[-1,2]],[[2,-1],[1,1]]]},
+        {name:"Situationship Kazanır",pay:[[[3,3],[-5,5]],[[5,-5],[1,1]]]},
+        {name:"İlişki Kazanır",pay:[[[3,3],[1,2]],[[2,1],[0,0]]]}
+      ],
+      labels:[["İki taraf da açıldı\nİlişki","Biz açıldık"],["O bize açıldı","Situationship"]],
+      pick:[["İkisi de açılır","Oyuncu 1 açılır, 2 belirsiz kalır"],["Oyuncu 1 belirsiz kalır, 2 açılır","İkisi de belirsiz kalır"]],
+      short:[["İkisi de açılır","1 açılır, 2 belirsiz"],["1 belirsiz, 2 açılır","İkisi de belirsiz"]],
+      inLabel:["Oyuncu 1 kazancı, ","Oyuncu 2 kazancı, "],
+      tuneNames:null,   // null: slider names follow the last line of each caption
+      bel:{h:"Ne kadar emin olmalısın?", q:"ihtimalle açılır", x:"Karşı tarafın açılma ihtimali", y:"",
+           aria:"Oyuncu 2'nin açılma ihtimaline göre Oyuncu 1'in her hamleden beklenen kazancı"}
+    },
+    pd:{
+      title:"Mahkûm ikilemi", sign:-1, min:0, max:20, unit:" yıl",
+      players:["Sen","Arkadaşın"], moves:["Sus","İtiraf et"],
+      presets:[
+        {name:"Standart",pay:[[[1,1],[10,0]],[[0,10],[5,5]]]},
+        {name:"Sadakat",pay:[[[1,1],[10,4]],[[4,10],[9,9]]]}   // made up: selling out a friend costs 4 more years' worth
+      ],
+      labels:[["İkiniz de susarsanız","Sen susar, o itiraf ederse"],["Sen itiraf eder, o susarsa","İkiniz de itiraf ederseniz"]],
+      pick:[["İkiniz de susarsınız","Sen susarsın, arkadaşın itiraf eder"],["Sen itiraf edersin, arkadaşın susar","İkiniz de itiraf edersiniz"]],
+      short:[["İkiniz de susar","Sen susar, o itiraf eder"],["Sen itiraf eder, o susar","İkiniz de itiraf eder"]],
+      inLabel:["Senin hapis yılın, ","Arkadaşının hapis yılı, "],
+      tuneNames:["İkiniz susar","Satılırsın","Satarsın","İkiniz öter"],
+      bel:{h:"Arkadaşına ne kadar güveniyorsun?", q:"ihtimalle susar", x:"Arkadaşına güven (susma ihtimali)", y:"Beklenen hapis (yıl)",
+           aria:"Arkadaşının susma ihtimaline göre her hamleden beklenen hapis yılı"}
+    }
+  };
+  function copy(x){return JSON.parse(JSON.stringify(x))}
+  function fresh(k){return {pay:copy(MODES[k].presets[0].pay),sel:null,q:60,editing:false,tune:false,labels:copy(MODES[k].labels)}}
+  var state={v:3,mode:"dtr",games:{dtr:fresh("dtr"),pd:fresh("pd")}};
+  var S=state.games.dtr, M=MODES.dtr;   // the shown game's state and definition
   var $=function(id){return document.getElementById(id)};
 
   function fmt(n){var r=Math.round(n*100)/100;return (r<0?"−":"")+String(Math.abs(r)).replace(".",",")}
   function gcd(a,b){a=Math.abs(a);b=Math.abs(b);while(b){var t=b;b=a%b;a=t}return a||1}
   function frac(n,d){if(n%1||d%1)return "";if(d<0){n=-n;d=-d}var g=gcd(n,d);return (n/g)+"/"+(d/g)}
   function pct(x){return "%"+Math.round(x*100)}
+  function clamp(v){return Math.max(M.min,Math.min(M.max,v))}
 
-  /* ---------- game logic ---------- */
+  /* ---------- game logic (in payoffs: payoff = sign × shown number) ---------- */
   function analyse(){
-    var P=state.pay, br1=[[0,0],[0,0]], br2=[[0,0],[0,0]], ne=[], r, c;
+    var P=state.games[state.mode].pay, s=M.sign, br1=[[0,0],[0,0]], br2=[[0,0],[0,0]], ne=[], r, c;
     for(r=0;r<2;r++)for(c=0;c<2;c++){
-      br1[r][c]=P[r][c][0]>=P[1-r][c][0];
-      br2[r][c]=P[r][c][1]>=P[r][1-c][1];
+      br1[r][c]=s*P[r][c][0]>=s*P[1-r][c][0];
+      br2[r][c]=s*P[r][c][1]>=s*P[r][1-c][1];
       if(br1[r][c]&&br2[r][c])ne.push([r,c]);
     }
-    var a=P[0][0][0], b=P[0][1][0], cc=P[1][0][0], d=P[1][1][0];
+    var v=[P[0][0][0],P[0][1][0],P[1][0][0],P[1][1][0]];
+    var a=s*v[0], b=s*v[1], cc=s*v[2], d=s*v[3];
     var k=a-b-cc+d, tip=null;                       // Player 1 indifferent when q = (d-b)/k
     if(k!==0){var t=(d-b)/k; if(t>0&&t<1)tip={q:t,frac:frac(d-b,k),above:k>0}}
-    return {br1:br1,br2:br2,ne:ne,tip:tip,u:[a,b,cc,d]};
+    return {br1:br1,br2:br2,ne:ne,tip:tip,u:[a,b,cc,d],v:v};
   }
 
   /* ---------- build static DOM ---------- */
@@ -189,20 +241,22 @@ button,input{font:inherit;color:inherit}
   for(var r=0;r<2;r++)for(var c=0;c<2;c++)(function(r,c){
     var id=""+r+c, el=document.createElement("div");
     el.className="cell"; el.style.gridColumn=(c+3); el.style.gridRow=(r+3);
-    el.innerHTML='<button class="pick" type="button" id="pick-'+id+'" aria-label="Vurgula: '+(r===c?"":"Oyuncu ")+NAME[r][c]+'"></button>'+
-      '<div class="cap"><span class="txt" id="lb-'+id+'"></span><textarea id="lt-'+id+'" rows="2" aria-label="Etiket, '+SHORT[r][c]+'"></textarea></div>'+
+    el.innerHTML='<button class="pick" type="button" id="pick-'+id+'"></button>'+
+      '<div class="cap"><span class="txt" id="lb-'+id+'"></span><textarea id="lt-'+id+'" rows="2"></textarea></div>'+
       '<div class="pa">'+
-      '<span class="pay b"><span class="val" id="v2-'+id+'"></span><input type="number" step="1" min="-10" max="10" id="in2-'+id+'" aria-label="Oyuncu 2 kazancı, '+SHORT[r][c]+'"></span>'+
-      '<span class="pay a"><span class="val" id="v1-'+id+'"></span><input type="number" step="1" min="-10" max="10" id="in1-'+id+'" aria-label="Oyuncu 1 kazancı, '+SHORT[r][c]+'"></span>'+
+      '<span class="pay b"><span class="val" id="v2-'+id+'"></span><input type="number" step="1" id="in2-'+id+'"></span>'+
+      '<span class="pay a"><span class="val" id="v1-'+id+'"></span><input type="number" step="1" id="in1-'+id+'"></span>'+
       '</div>';
     mx.appendChild(el); cells[r][c]=el;
-    el.querySelector(".pick").addEventListener("click",function(){state.sel=(state.sel&&state.sel[0]===r&&state.sel[1]===c)?null:[r,c];render()});
-    $("lt-"+id).addEventListener("input",function(e){state.labels[r][c]=e.target.value;$("lb-"+id).textContent=e.target.value});
+    el.querySelector(".pick").addEventListener("click",function(){S.sel=(S.sel&&S.sel[0]===r&&S.sel[1]===c)?null:[r,c];render()});
+    $("lt-"+id).addEventListener("input",function(e){S.labels[r][c]=e.target.value;$("lb-"+id).textContent=e.target.value});
     [0,1].forEach(function(p){
-      $("in"+(p+1)+"-"+id).addEventListener("input",function(e){
+      var inp=$("in"+(p+1)+"-"+id);
+      inp.addEventListener("input",function(e){
         var v=parseFloat(e.target.value); if(isNaN(v))return;
-        state.pay[r][c][p]=Math.max(-10,Math.min(10,v)); render();
+        S.pay[r][c][p]=clamp(v); render();
       });
+      inp.addEventListener("blur",function(){inp.value=S.pay[r][c][p]});   // show the clamped value once the box is left
     });
   })(r,c);
 
@@ -210,27 +264,70 @@ button,input{font:inherit;color:inherit}
   var TUNE=[[0,0],[0,1],[1,0],[1,1]], tune=$("tune"), tunePending=false;
   TUNE.forEach(function(rc,i){
     var l=document.createElement("label"); l.setAttribute("for","tr-"+i);
-    l.innerHTML='<span class="nm" id="tn-'+i+'"></span><input type="range" id="tr-'+i+'" min="-10" max="10" step="1"><b class="num" id="tv-'+i+'"></b>';
+    l.innerHTML='<span class="nm" id="tn-'+i+'"></span><input type="range" id="tr-'+i+'" step="1"><b class="num" id="tv-'+i+'"></b>';
     tune.appendChild(l);
     $("tr-"+i).addEventListener("input",function(e){
-      var v=+e.target.value; state.pay[rc[0]][rc[1]][0]=v; state.pay[rc[1]][rc[0]][1]=v;
+      var v=clamp(+e.target.value); S.pay[rc[0]][rc[1]][0]=v; S.pay[rc[1]][rc[0]][1]=v;
       if(!tunePending){tunePending=true;requestAnimationFrame(function(){tunePending=false;render()})}
     });
   });
 
-  var pre=$("presets");
-  PRESETS.forEach(function(p,i){
-    if(i===1){var w=document.createElement("span"); w.className="whatif"; w.textContent="Diğer türler:"; pre.appendChild(w)}
-    var b=document.createElement("button"); b.type="button"; b.className="chip"; b.id="preset-"+i; b.textContent=p.name;
-    b.addEventListener("click",function(){state.pay=JSON.parse(JSON.stringify(p.pay));render()});
-    pre.appendChild(b);
-  });
-  $("edit").addEventListener("click",function(){state.editing=!state.editing;render()});
-  $("tunebtn").addEventListener("click",function(){state.tune=!state.tune;render()});
+  var pre=$("presets"), built=null;
+  function buildMode(){   // the texts and preset chips that differ between the two games
+    if(built===state.mode)return; built=state.mode;
+    var r, c, p;
+    $("mxcard").classList.toggle("pd",state.mode==="pd");
+    $("title").textContent=M.title;
+    $("who1").textContent=M.players[0]; $("who2").textContent=M.players[1];
+    for(p=1;p<=2;p++)for(r=0;r<2;r++)$("mv"+p+"-"+r).textContent=M.moves[r];
+    for(r=0;r<2;r++)for(c=0;c<2;c++){
+      var id=""+r+c;
+      $("pick-"+id).setAttribute("aria-label","Vurgula: "+M.pick[r][c]);
+      $("lt-"+id).setAttribute("aria-label","Etiket, "+M.short[r][c]);
+      for(p=0;p<2;p++){var inp=$("in"+(p+1)+"-"+id); inp.min=M.min; inp.max=M.max; inp.setAttribute("aria-label",M.inLabel[p]+M.short[r][c])}
+    }
+    TUNE.forEach(function(rc,i){var sl=$("tr-"+i); sl.min=M.min; sl.max=M.max});
+    pre.innerHTML="";
+    M.presets.forEach(function(pr,i){
+      if(i===1){var w=document.createElement("span"); w.className="whatif"; w.textContent="Diğer türler:"; pre.appendChild(w)}
+      var b=document.createElement("button"); b.type="button"; b.className="chip"; b.id="preset-"+i; b.textContent=pr.name;
+      b.addEventListener("click",function(){S.pay=copy(pr.pay);render()});
+      pre.appendChild(b);
+    });
+    $("k-unit").hidden=!M.unit;
+    $("h-bel").textContent=M.bel.h; $("b-qt").textContent=M.bel.q;
+    $("b-dn").textContent=M.moves[0]; $("b-vn").textContent=M.moves[1];
+    $("chart").setAttribute("aria-label",M.bel.aria);
+    ["dtr","pd"].forEach(function(k){$("mode-"+k).setAttribute("aria-pressed",k===state.mode)});
+  }
+
+  /* ---------- switching games: each keeps its own state; the hash says which one (#mahkum) ---------- */
+  function hashMode(){
+    var h=""; try{h=decodeURIComponent(location.hash.slice(1)).toLowerCase()}catch(_){}
+    return /^mahk[uû]m$/.test(h)?"pd":(h==="biz"?"dtr":null);
+  }
+  function setHash(){   // replaceState: no extra history entries, so Back still leaves the page
+    try{
+      var want=state.mode==="pd"?"#mahkum":"";
+      if((location.hash==="#mahkum")!==(state.mode==="pd")||(!want&&location.hash))
+        history.replaceState(history.state,"",location.pathname+location.search+want);
+    }catch(_){}
+  }
+  function setMode(k){
+    if(!MODES[k])k="dtr";
+    state.mode=k; S=state.games[k]; M=MODES[k];
+    setHash(); render();
+  }
+  $("mode-dtr").addEventListener("click",function(){setMode("dtr")});
+  $("mode-pd").addEventListener("click",function(){setMode("pd")});
+  window.addEventListener("hashchange",function(){var k=hashMode()||"dtr"; if(k!==state.mode)setMode(k)});
+
+  $("edit").addEventListener("click",function(){S.editing=!S.editing;render()});
+  $("tunebtn").addEventListener("click",function(){S.tune=!S.tune;render()});
   var G=null, pending=false;
   function setQ(v,fromSlider){
-    v=Math.max(0,Math.min(100,Math.round(v))); if(v===state.q&&!fromSlider)return;
-    state.q=v; if(!fromSlider)$("belief").value=v;
+    v=Math.max(0,Math.min(100,Math.round(v))); if(v===S.q&&!fromSlider)return;
+    S.q=v; if(!fromSlider)$("belief").value=v;
     if(!pending){pending=true;requestAnimationFrame(function(){pending=false;belief()})}
   }
   $("belief").addEventListener("input",function(e){setQ(+e.target.value,true)});
@@ -244,57 +341,65 @@ button,input{font:inherit;color:inherit}
 
   /* ---------- render ---------- */
   function render(){
-    G=analyse(); var P=state.pay, r, c;
-    mx.classList.toggle("editing",state.editing);
-    $("mxcard").classList.toggle("tuning",!!state.tune); $("tunebtn").setAttribute("aria-pressed",!!state.tune);
-    $("edit").setAttribute("aria-pressed",state.editing); $("edit").textContent=state.editing?"Bitti":"Düzenle";
-    PRESETS.forEach(function(p,i){$("preset-"+i).setAttribute("aria-pressed",JSON.stringify(p.pay)===JSON.stringify(P))});
+    buildMode();
+    G=analyse(); var P=S.pay, r, c;
+    mx.classList.toggle("editing",S.editing);
+    $("mxcard").classList.toggle("tuning",!!S.tune); $("tunebtn").setAttribute("aria-pressed",!!S.tune);
+    $("edit").setAttribute("aria-pressed",S.editing); $("edit").textContent=S.editing?"Bitti":"Düzenle";
+    M.presets.forEach(function(p,i){$("preset-"+i).setAttribute("aria-pressed",JSON.stringify(p.pay)===JSON.stringify(P))});
     for(r=0;r<2;r++)for(c=0;c<2;c++){
       var id=""+r+c, el=cells[r][c];
-      el.classList.toggle("ne",G.br1[r][c]&&G.br2[r][c]); el.classList.toggle("sel",!!state.sel&&state.sel[0]===r&&state.sel[1]===c);
+      el.classList.toggle("ne",G.br1[r][c]&&G.br2[r][c]); el.classList.toggle("sel",!!S.sel&&S.sel[0]===r&&S.sel[1]===c);
       el.querySelector(".pay.a").classList.toggle("br",G.br1[r][c]);
       el.querySelector(".pay.b").classList.toggle("br",G.br2[r][c]);
-      $("lb-"+id).textContent=state.labels[r][c];
-      var ta=$("lt-"+id); if(document.activeElement!==ta)ta.value=state.labels[r][c];
+      $("lb-"+id).textContent=S.labels[r][c];
+      var ta=$("lt-"+id); if(document.activeElement!==ta)ta.value=S.labels[r][c];
       for(var p=0;p<2;p++){
         $("v"+(p+1)+"-"+id).textContent=fmt(P[r][c][p]);
         var inp=$("in"+(p+1)+"-"+id); if(document.activeElement!==inp)inp.value=P[r][c][p];
       }
     }
     // summary
+    var note="";
+    if(!G.tip&&M.sign<0){   // no crossing: say which move is always better (fewer years), or that it makes no difference
+      var d0=G.u[1]-G.u[3], d1=G.u[0]-G.u[2];   // "Sus" minus "İtiraf et", at trust 0 and 1
+      note=(d0<=0&&d1<=0&&(d0||d1))?"itiraf hep daha az yıl":(d0>=0&&d1>=0&&(d0||d1))?"susmak hep daha az yıl":"yıllar hep eşit";
+    }
     $("s-tip").textContent=G.tip?(pct(G.tip.q)+(G.tip.frac?" ("+G.tip.frac+")":"")):"Yok";
+    $("s-note").textContent=note; $("s-note").hidden=!note;
     TUNE.forEach(function(rc,i){
-      var v=P[rc[0]][rc[1]][0], lines=String(state.labels[rc[0]][rc[1]]||"").split("\n").filter(function(x){return x.trim()}), sl=$("tr-"+i);
-      $("tn-"+i).textContent=lines.length?lines[lines.length-1]:SHORT[rc[0]][rc[1]];
+      var v=P[rc[0]][rc[1]][0], lines=String(S.labels[rc[0]][rc[1]]||"").split("\n").filter(function(x){return x.trim()}), sl=$("tr-"+i);
+      $("tn-"+i).textContent=M.tuneNames?M.tuneNames[i]:lines.length?lines[lines.length-1]:M.short[rc[0]][rc[1]];
       $("tv-"+i).textContent=fmt(v);
       if(document.activeElement!==sl)sl.value=v;
-      sl.style.setProperty("--fill","calc(10px + "+((Math.max(-10,Math.min(10,v))+10)/20)+" * (100% - 20px))");
+      sl.style.setProperty("--fill","calc(10px + "+((Math.max(M.min,Math.min(M.max,v))-M.min)/(M.max-M.min))+" * (100% - 20px))");
     });
-    $("belief").value=state.q;
+    $("belief").value=S.q;
     belief();
   }
 
   function belief(){
-    var q=state.q/100, a=G.u[0], b=G.u[1], cc=G.u[2], d=G.u[3];
-    var eD=q*a+(1-q)*b, eV=q*cc+(1-q)*d;
-    $("b-q").textContent="%"+state.q;
+    var q=S.q/100, a=G.v[0], b=G.v[1], cc=G.v[2], d=G.v[3];
+    var eD=q*a+(1-q)*b, eV=q*cc+(1-q)*d, s=M.sign;   // shown numbers (payoff, or years)
+    $("b-q").textContent="%"+S.q;
     $("belief").style.setProperty("--fill","calc(14px + "+q+" * (100% - 28px))");
-    $("b-dv").textContent=fmt(eD); $("b-vv").textContent=fmt(eV);
-    $("b-d").classList.toggle("win",eD>eV+1e-9); $("b-v").classList.toggle("win",eV>eD+1e-9);
+    $("b-dv").textContent=fmt(eD)+M.unit; $("b-vv").textContent=fmt(eV)+M.unit;
+    $("b-d").classList.toggle("win",s*eD>s*eV+1e-9); $("b-v").classList.toggle("win",s*eV>s*eD+1e-9);
     chart(G,q,eD,eV);
   }
 
   function chart(G,q,eD,eV){
-    var W=520,H=360,m={l:38,r:14,t:24,b:38}, a=G.u[0], b=G.u[1], cc=G.u[2], d=G.u[3];
+    // y axis shows the numbers as they appear in the matrix (payoff, or years with 0 at the bottom); shading marks where the first move is better
+    var yr=M.sign<0, W=520,H=360,m={l:38,r:14,t:yr?40:24,b:38}, a=G.v[0], b=G.v[1], cc=G.v[2], d=G.v[3], u=G.u;
     var lo=Math.min(a,b,cc,d,0), hi=Math.max(a,b,cc,d,0); if(hi===lo)hi=lo+1;
     var raw=(hi-lo)/5, pow=Math.pow(10,Math.floor(Math.log10(raw))), n=raw/pow, step=(n<=1?1:n<=2?2:n<=5?5:10)*pow;
     lo=Math.floor(lo/step)*step; hi=Math.ceil(hi/step)*step;
     var X=function(v){return m.l+v*(W-m.l-m.r)}, Y=function(v){return m.t+(hi-v)/(hi-lo)*(H-m.t-m.b)};
     var s="", v;
-    if(G.tip){ // shade the side where defining pays
+    if(G.tip){ // shade the side where the first move (Açıl / Sus) pays
       var x0=G.tip.above?X(G.tip.q):X(0), x1=G.tip.above?X(1):X(G.tip.q);
       s+='<rect x="'+x0+'" y="'+m.t+'" width="'+(x1-x0)+'" height="'+(H-m.t-m.b)+'" fill="var(--p1)" opacity=".09"/>';
-    } else if(a>cc||b>d){
+    } else if(u[0]>u[2]||u[1]>u[3]){
       s+='<rect x="'+X(0)+'" y="'+m.t+'" width="'+(X(1)-X(0))+'" height="'+(H-m.t-m.b)+'" fill="var(--p1)" opacity=".09"/>';
     }
     for(v=lo;v<=hi+1e-9;v+=step){
@@ -302,10 +407,14 @@ button,input{font:inherit;color:inherit}
       s+='<line x1="'+m.l+'" x2="'+(W-m.r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--'+(zero?'muted':'line')+')" stroke-width="'+(zero?1.25:1)+'"/>';
       s+='<text x="'+(m.l-8)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+fmt(v)+'</text>';
     }
+    if(M.bel.y){
+      s+='<text x="'+(m.l-30)+'" y="13" text-anchor="start" style="fill:var(--ink);font-weight:600">'+M.bel.y+'</text>';
+      s+='<text x="'+(W-m.r)+'" y="13" text-anchor="end">az olan iyi ↓</text>';
+    }
     [0,.25,.5,.75,1].forEach(function(t){
       s+='<text x="'+X(t)+'" y="'+(H-m.b+16)+'" text-anchor="'+(t===0?'start':t===1?'end':'middle')+'">'+pct(t)+'</text>';
     });
-    s+='<text x="'+X(.5)+'" y="'+(H-4)+'" text-anchor="middle">Karşı tarafın açılma ihtimali</text>';
+    s+='<text x="'+X(.5)+'" y="'+(H-4)+'" text-anchor="middle">'+M.bel.x+'</text>';
     s+='<line x1="'+X(0)+'" y1="'+Y(d)+'" x2="'+X(1)+'" y2="'+Y(cc)+'" stroke="var(--ink)" stroke-width="2.5" stroke-dasharray="7 5" stroke-linecap="round"/>';
     s+='<line x1="'+X(0)+'" y1="'+Y(b)+'" x2="'+X(1)+'" y2="'+Y(a)+'" stroke="var(--p1)" stroke-width="3" stroke-linecap="round"/>';
     if(G.tip){
@@ -320,9 +429,16 @@ button,input{font:inherit;color:inherit}
     $("chart").innerHTML=s;
   }
 
+  function load(g,saved,k){   // one game's saved state
+    if(!saved||!saved.pay)return;
+    g.pay=saved.pay; g.sel=saved.sel||null; g.q=typeof saved.q==="number"?saved.q:60; g.editing=!!saved.editing; g.tune=!!saved.tune;
+    if(saved.labels&&saved.labels.length===2)g.labels=saved.labels;
+  }
   function start(saved){
-    if(saved&&saved.pay){state.pay=saved.pay;state.sel=saved.sel||null;state.q=typeof saved.q==="number"?saved.q:60;state.editing=!!saved.editing;state.tune=!!saved.tune;if(saved.v===2&&saved.labels&&saved.labels.length===2)state.labels=saved.labels}
-    render();
+    saved=saved||{};
+    if(saved.v===3&&saved.games){load(state.games.dtr,saved.games.dtr);load(state.games.pd,saved.games.pd)}
+    else if(saved.pay){load(state.games.dtr,saved.v===2?saved:{pay:saved.pay,sel:saved.sel,q:saved.q,editing:saved.editing,tune:saved.tune})}   // older snapshot: the first game only
+    setMode(hashMode()||(MODES[saved.mode]?saved.mode:"dtr"));
   }
   var hot=window.claude&&window.claude.hot;
   if(hot&&hot.snapshot)hot.snapshot(function(){return state});
