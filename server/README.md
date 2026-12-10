@@ -104,7 +104,7 @@ ssh root@mutercimhane.net 'cd /root/quiz-server && bash install.sh'
 
 `install.sh` copies the new `quiz_server.py` to `/opt/quiz/` and restarts the service; the proxy rule does not change.
 The restart takes about a second; phones and the host screen keep retrying and carry on by themselves.
-Check <https://mutercimhane.net/quiz-api/api/health>: it must now say `"version":"1.2"`, with `"react"` in its `features` list.
+Check <https://mutercimhane.net/quiz-api/api/health>: it must now say `"version":"1.3"`, with `"react"` and `"library"` in its `features` list.
 
 A room that is running survives the update: the server writes every change to `/var/lib/quiz/state.json` and reads it
 back when it starts. This also holds across the 1.0 → 1.1 update: a snapshot written by 1.0 in the middle of a question
@@ -124,6 +124,14 @@ is the same re-run of `install.sh` shown above; nothing else changes (same servi
 any running room are kept). With a 1.1 server the pages still work: the floats stay away silently and a phone that
 taps an emoji is told once that reactions aren't available.
 
+**1.3 adds shared quizzes** (several people editing one quiz; see "Shared quizzes" in the main README):
+`POST /api/lib-list`, `lib-get {id, rev?}`, `lib-save {id?, rev?, name, data}` (409 `conflict` with the current copy if
+someone else saved in between) and `lib-delete {id}`. They are kept in `/var/lib/quiz/quiz-library.json` (beside the
+snapshot, mode 0600, never served), never expire, at most 500 quizzes of up to 256 KB each. There is no password: anyone
+who can reach the API can list, change and delete them. Updating to 1.3 is the same re-run of `install.sh`; afterwards
+<https://mutercimhane.net/quiz-api/api/health> says `"version":"1.3"` with `"library"` in `features`. With an older
+server the editor still works as before and says so when someone presses "☁ Save on server".
+
 ## Day-to-day
 
 ```sh
@@ -134,7 +142,8 @@ systemctl restart quiz                # safe mid-quiz: the room comes back from 
 
 Limits (flags in `/etc/systemd/system/quiz.service`): `--max-players 60` per room, `--max-rooms 200`,
 `--ttl-hours 12` (a room with no activity for that long is deleted). Nicknames up to 30 characters, text answers up to
-80, a quiz up to 100 questions. Nothing but nicknames and answers is stored, and only until the room is closed or expires.
+80, a quiz up to 100 questions. Nothing but nicknames and answers is stored, and only until the room is closed or expires
+(apart from shared quizzes, which stay until someone deletes them: back up `/var/lib/quiz/quiz-library.json` if they matter).
 Anyone who knows the address can open a room (there is no login); a room is controlled only by the secret key its
 creator's browser holds.
 

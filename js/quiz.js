@@ -50,7 +50,7 @@ function setupApi(){
 const apiLabel = () => (API || "").replace(/^https?:\/\//, "");
 
 class ApiError extends Error {
-  constructor(code, status, detail){ super(code); this.code = code; this.status = status; this.detail = detail; }
+  constructor(code, status, detail, body){ super(code); this.code = code; this.status = status; this.detail = detail; this.body = body; }
   get retry(){ return this.code === "network" || this.status >= 500 || this.status === 408 || this.status === 429; }
 }
 async function call(name, body, timeout){
@@ -67,7 +67,7 @@ async function call(name, body, timeout){
   } finally { clearTimeout(t); }
   let j = null;
   try { j = await r.json(); } catch (e) {}
-  if (!r.ok || !j || typeof j !== "object") throw new ApiError((j && j.error) || "http", r.status, j && j.message);
+  if (!r.ok || !j || typeof j !== "object") throw new ApiError((j && j.error) || "http", r.status, j && j.message, j);
   return j;
 }
 
@@ -179,7 +179,7 @@ function hashArg(){ const m = /^#(demo|q)=([\s\S]*)$/.exec(location.hash || "");
 function pickRole(link){
   if (link && link.kind === "demo") role = "demo";
   else if (link && link.kind === "q"){ role = "host"; pendingEdit = link.data; }
-  else if (params.get("host") === "1") role = "host";
+  else if (params.get("host") === "1" || params.get("quiz")) role = "host";
   else if (params.get("room")) role = "player";
   else role = sess.get(K_ROLE) === "host" ? "host" : "player";   // the analyser's overlay reloads this page without ?host=1
   if (role === "host") sess.set(K_ROLE, "host");
@@ -760,11 +760,20 @@ function drawPlayersDialog(){
 let draft = null, edErrors = null, serverOk = null;
 const TYPE_NAMES = () => ({choice: L("Multiple choice", "Çoktan seçmeli"), text: L("Text answer", "Yazılı cevap"), number: L("Number", "Sayı"), percent: L("Percentage", "Yüzde")});
 
+// every question has an id (never exported): it lets two people's edits of the same shared quiz be merged question by question
+const newQid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
+const goodQid = x => typeof x === "string" && /^[a-z0-9]{4,24}$/.test(x);
 function blank(type){
-  if (type === "choice") return {type, text: "", options: ["", ""], correct: 0, corrects: [0], multi: false, poll: false, anonymous: false, note: ""};
-  if (type === "text") return {type, text: "", accept: [], anonymous: false, note: ""};
-  if (type === "number") return {type, text: "", answer: "", unit: "", tolerance: "", low: "", high: "", poll: false, anonymous: false, note: ""};
-  return {type: "percent", text: "", answer: "", tolerance: "", low: "", high: "", poll: false, anonymous: false, note: ""};
+  const id = newQid();
+  if (type === "choice") return {id, type, text: "", options: ["", ""], correct: 0, corrects: [0], multi: false, poll: false, anonymous: false, note: ""};
+  if (type === "text") return {id, type, text: "", accept: [], anonymous: false, note: ""};
+  if (type === "number") return {id, type, text: "", answer: "", unit: "", tolerance: "", low: "", high: "", poll: false, anonymous: false, note: ""};
+  return {id, type: "percent", text: "", answer: "", tolerance: "", low: "", high: "", poll: false, anonymous: false, note: ""};
+}
+function ensureIds(d){   // a draft from before ids, or with a duplicated id: give each question its own
+  const seen = new Set();
+  d.questions.forEach(q => { if (!goodQid(q.id) || seen.has(q.id)) q.id = newQid(); seen.add(q.id); });
+  return d;
 }
 const str = v => (v == null ? "" : String(v));
 function fromFile(obj){   // a quiz JSON (ours, old or new, or hand-written) -> editor draft
@@ -863,7 +872,7 @@ function needs(file){
 const FEATURE_NAMES = () => ({anonymous: L("anonymous questions", "anonim sorular"), multi: L("several-answer questions", "çok cevaplı sorular"),
   poll: L("questions without a correct answer (polls)", "doğru cevabı olmayan sorular (anketler)"), bounds: L("lowest/highest scoring answers", "puan alan en düşük/en yüksek cevap")});
 let serverInfo = null;
-function saveDraft(){ store.set(K_DRAFT, draft); paintFile(); }
+function saveDraft(){ store.set(K_DRAFT, draft); paintFile(); if (linked()) schedulePush(); }
 // quizzes that ship with the site (quiz/*.json); the first one is what a new editor starts with
 const SHIPPED = [{id: "calculating-love", file: "quiz/calculating-love.json"}, {id: "sample", file: "quiz/sample-quiz.json"}];
 async function loadShipped(id){
@@ -876,21 +885,27 @@ const loadSample = () => loadShipped("sample");
 
 /* ---------- what the draft is: meta = {name: the saved quiz it is (or null), shipped: loaded untouched from quiz/, base: its
    content when it was last opened or saved}. Unsaved changes = the content differs from base. ---------- */
-let meta = {name: null, shipped: false, base: null};
+let meta = {name: null, shipped: false, base: null, sid: null, srev: 0, sbase: null, sname: null, sapi: null};
 const canon = d => JSON.stringify(toFile(d));
 const isDirty = () => !!draft && meta.base !== canon(draft);
 const hasContent = d => !!d && d.questions.some(q => q.text.trim());
 // replacing the draft would lose something: it has questions and is neither saved as it is nor an untouched shipped quiz
-const unsaved = () => hasContent(draft) && (isDirty() || (!meta.name && !meta.shipped));
-function setDraft(d, how){
-  draft = d; edErrors = null; fileNote = null;
-  meta = {name: (how && how.name) || null, shipped: !!(how && how.shipped), base: canon(d)};
+// (a draft linked to a shared quiz is safe once the server has it: then only changes not yet sent count)
+const unsaved = () => linked() ? sDirty() : hasContent(draft) && (isDirty() || (!meta.name && !meta.shipped));
+function setDraft(d, how){   // how.shared = a shared quiz from the server ({id, name, rev}): the draft is linked to it
+  draft = ensureIds(d); edErrors = null; fileNote = null; sync.note = null;
+  const sh = how && how.shared;
+  meta = {name: (how && how.name) || null, shipped: !!(how && how.shipped), base: canon(d),
+    sid: sh ? sh.id : null, srev: sh ? sh.rev : 0, sbase: sh ? dataOf(d) : null, sname: sh ? sh.name : null, sapi: sh ? API : null};
+  sync.state = sh ? "ok" : "idle"; sync.at = sh ? Date.now() : 0;
   store.set(K_META, meta); saveDraft();
+  if (sh) startPull();
 }
 function loadMeta(){
-  const m = store.get(K_META);
-  meta = m && typeof m === "object" ? {name: typeof m.name === "string" ? m.name : null, shipped: !!m.shipped, base: typeof m.base === "string" ? m.base : null}
-    : {name: null, shipped: false, base: null};   // a draft from before saved quizzes existed: treated as unsaved
+  const m = store.get(K_META), s = v => (typeof v === "string" ? v : null);
+  meta = m && typeof m === "object" ? {name: s(m.name), shipped: !!m.shipped, base: s(m.base),
+      sid: s(m.sid), srev: Number.isInteger(m.srev) ? m.srev : 0, sbase: s(m.sbase), sname: s(m.sname), sapi: s(m.sapi)}
+    : {name: null, shipped: false, base: null, sid: null, srev: 0, sbase: null, sname: null, sapi: null};   // a draft from before saved quizzes existed: treated as unsaved
 }
 
 /* ---------- saved quizzes (localStorage "quiz-saved": [{name, savedAt, quiz}], newest first; quiz = the export JSON) ---------- */
@@ -904,6 +919,7 @@ const fmtWhen = t => new Date(t).toLocaleString(isTR() ? "tr-TR" : "en-GB", {day
 let fileNote = null;   // {text, cls}: the last save's result, shown in the file bar until the next edit
 async function doSave(asNew){
   if (!draft || screenKey !== "editor" || $("qdlg")) return;
+  if (linked()){ if (asNew) return shareNew(true); sync.state = sDirty() ? "saving" : sync.state; paintFile(); return pushNow(); }
   let name = cleanName(draft.title);
   if (asNew || !name){
     name = await askName(asNew ? L("Save as", "Farklı kaydet") : L("Save the quiz", "Quizi kaydet"), name || (meta.name || ""));
@@ -925,6 +941,8 @@ const openLabel = () => L("Open…", "Aç…") + " (" + savedList().length + ")"
 function paintFile(){
   const el = $("filestate"), sb = $("save");
   if (!el || !draft) return;
+  paintShareButtons();
+  if (linked()) return paintSync(el, sb);
   const dirty = isDirty();
   if (sb){ sb.textContent = L("Save", "Kaydet") + (dirty || !meta.name ? " •" : ""); sb.dataset.dirty = dirty ? "1" : "0"; }
   if (fileNote && !dirty){ el.className = fileNote.cls; el.textContent = fileNote.text; return; }
@@ -934,6 +952,222 @@ function paintFile(){
   else if (meta.name){ el.className = "help unsaved"; el.textContent = L(`Open: “${meta.name}” · unsaved changes`, `Açık: “${meta.name}” · kaydedilmemiş değişiklikler var`); }
   else if (meta.shipped && !dirty){ el.className = "help"; el.textContent = L("A quiz that ships with the site, not in your saved quizzes yet.", "Siteyle gelen bir quiz; henüz kayıtlı quizlerinde değil."); }
   else { el.className = "help unsaved"; el.textContent = L("Not saved yet · Save keeps it in this browser under its title.", "Henüz kaydedilmedi · Kaydet, quizi başlığıyla bu tarayıcıda saklar."); }
+}
+
+/* ---------- shared quizzes on the server (1.3): the draft is linked to one (meta.sid); every change is sent within a second,
+   and the editor asks every few seconds whether someone else saved a newer revision. Two people's edits are merged question
+   by question (by question id): a question changed here keeps this browser's version, one changed only there takes theirs;
+   added questions are kept, deleted ones go. The merge base is the last revision this browser has seen (meta.sbase). ---------- */
+const PUSH_MS = 600, PULL_MS = 3000;
+const sync = {busy: false, timer: 0, pullTimer: 0, state: "idle", at: 0, note: null, fails: 0};
+const dataOf = d => JSON.stringify({title: d.title, questions: d.questions});
+const linked = () => !!(meta && meta.sid && meta.sapi === API);
+const sDirty = () => linked() && !!draft && meta.sbase !== dataOf(draft);
+const shareName = () => cleanName(draft.title) || meta.sname || L("Untitled quiz", "Başlıksız quiz");
+function saveMeta(){ store.set(K_META, meta); }
+function libOk(){ return !!(serverInfo && (serverInfo.features || []).includes("library")); }
+async function needLibrary(){   // true if the server keeps shared quizzes; otherwise says why not
+  if (!libOk()){ try { serverInfo = await call("health", undefined, 6000); } catch (e){ return errText(e); } }
+  if (!libOk()) return L(`The quiz server is older than this page (version ${serverInfo.version || "?"}) and cannot keep shared quizzes. Update it to 1.3: copy the new server/ folder to the VPS and run "bash install.sh" again (server/README.md, "Updating the server").`,
+    `Quiz sunucusu bu sayfadan eski (sürüm ${serverInfo.version || "?"}) ve ortak quiz saklayamıyor. 1.3'e güncelle: yeni server/ klasörünü VPS'e kopyala ve "bash install.sh" komutunu tekrar çalıştır (server/README.md, "Updating the server").`);
+  return null;
+}
+function cleanData(x){   // a draft that came from the server, made safe for the editor (whoever wrote it)
+  const o = x && typeof x === "object" ? x : {};
+  const qs = (Array.isArray(o.questions) ? o.questions : []).slice(0, 100).map(q => {
+    q = q && typeof q === "object" ? q : {};
+    const b = Object.assign(blank(["choice", "text", "number", "percent"].includes(q.type) ? q.type : "choice"), q);
+    b.type = ["choice", "text", "number", "percent"].includes(b.type) ? b.type : "choice";
+    ["text", "note", "answer", "unit", "tolerance", "low", "high"].forEach(k => { if (k in b) b[k] = str(b[k]); });
+    ["multi", "poll", "anonymous"].forEach(k => { if (k in b) b[k] = b[k] === true; });
+    if (b.type === "choice"){
+      b.options = Array.isArray(b.options) ? b.options.slice(0, 6).map(str) : ["", ""]; while (b.options.length < 2) b.options.push("");
+      if (!Number.isInteger(b.correct) || b.correct < 0 || b.correct >= b.options.length) b.correct = 0;
+      b.corrects = Array.isArray(b.corrects) ? b.corrects.filter(i => Number.isInteger(i) && i >= 0 && i < b.options.length) : [b.correct];
+    }
+    if (b.type === "text") b.accept = Array.isArray(b.accept) ? b.accept.map(str) : [];
+    return b;
+  });
+  return ensureIds({title: str(o.title).slice(0, 120), questions: qs});
+}
+function mergeDrafts(base, mine, theirs){
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const ix = d => new Map(d.questions.map(q => [q.id, q]));
+  const B = ix(base), M = ix(mine), T = ix(theirs);
+  const keep = id => {
+    const m = M.get(id), t = T.get(id), b = B.get(id);
+    if (m && t) return b && same(m, b) ? t : m;            // changed here: mine; otherwise theirs
+    if (m) return !b ? m : same(m, b) ? null : m;           // deleted there (kept if I changed it); or new here
+    if (t) return !b ? t : same(t, b) ? null : t;           // deleted here (kept if they changed it); or new there
+    return null;
+  };
+  const ids = d => d.questions.map(q => q.id);
+  const moved = !same(ids(mine).filter(id => B.has(id)), ids(base).filter(id => M.has(id)));
+  const first = moved ? ids(mine) : ids(theirs), second = moved ? ids(theirs) : ids(mine);
+  const order = first.slice();
+  second.forEach((id, k) => {   // the other side's new questions go after the question before them there
+    if (order.includes(id)) return;
+    let at = 0;
+    for (let j = k - 1; j >= 0; j--){ const p = order.indexOf(second[j]); if (p >= 0){ at = p + 1; break; } }
+    order.splice(at, 0, id);
+  });
+  return {title: mine.title !== base.title ? mine.title : theirs.title, questions: order.map(keep).filter(Boolean)};
+}
+function schedulePush(ms){
+  if (ms === 0){ clearTimeout(sync.timer); sync.timer = 0; }
+  if (!sync.timer) sync.timer = setTimeout(() => { sync.timer = 0; push(); }, ms == null ? PUSH_MS : ms);
+}
+function pushNow(){ schedulePush(0); }
+async function push(){
+  if (!linked() || !draft) return;
+  if (sync.busy){ sync.again = true; return; }
+  if (!sDirty()){ if (sync.state === "saving") { sync.state = "ok"; paintFile(); } return; }
+  const sent = dataOf(draft), id = meta.sid;
+  sync.busy = true; sync.again = false; if (sync.state !== "offline") sync.state = "saving"; paintFile();
+  try {
+    const r = await call("lib-save", {id, rev: meta.srev, name: shareName(), data: JSON.parse(sent)}, 15000);
+    if (meta.sid === id){ meta.srev = r.rev; meta.sbase = sent; meta.sname = r.name; saveMeta(); }
+    sync.state = "ok"; sync.at = Date.now(); sync.fails = 0;
+  } catch (e){
+    if (e.code === "conflict" && e.body && e.body.current && meta.sid === id){ sync.busy = false; takeRemote(e.body.current); sync.again = true; }
+    else if (e.code === "lib_not_found" && meta.sid === id){ sync.busy = false; lostShared(); return; }
+    else if (e.code === "bad_input" || e.code === "too_large"){ sync.state = "error"; sync.err = errText(e); }
+    else { sync.state = "offline"; sync.fails++; sync.busy = false; paintFile(); schedulePush(Math.min(15000, 2000 * sync.fails)); return; }
+  }
+  sync.busy = false;
+  if (sync.again || sDirty()){ sync.again = false; if (sDirty() && sync.state !== "error") schedulePush(); }
+  paintFile();
+}
+function takeRemote(cur){   // cur = {id, name, rev, data}: a newer revision than meta.srev
+  if (!linked() || cur.id !== meta.sid || !(cur.rev > meta.srev)) return;
+  const theirs = cleanData(cur.data);
+  let base = null; try { base = meta.sbase ? cleanData(JSON.parse(meta.sbase)) : null; } catch (e) {}
+  const mine = draft, changedHere = meta.sbase !== dataOf(mine);
+  const next = changedHere && base ? mergeDrafts(base, mine, theirs) : theirs;
+  meta.srev = cur.rev; meta.sbase = dataOf(theirs); meta.sname = cur.name; saveMeta();
+  sync.at = Date.now(); sync.note = L("updated with a teammate's changes", "bir ekip arkadaşının değişiklikleriyle güncellendi");
+  if (dataOf(next) !== dataOf(mine)){ draft = next; store.set(K_DRAFT, draft); edErrors = null; redrawKeepFocus(); }
+  if (sDirty()) schedulePush();
+  paintFile();
+}
+function lostShared(){
+  const n = meta.sname;
+  meta.sid = null; meta.srev = 0; meta.sbase = null; meta.sapi = null; saveMeta(); stopPull();
+  sync.state = "idle";
+  hostMsg = L(`“${n}” is no longer on the server (someone deleted it). Your copy is still here: “Save on server” shares it again.`,
+    `“${n}” artık sunucuda yok (biri sildi). Kopyan hâlâ burada: “Sunucuya kaydet” onu yeniden paylaşır.`);
+  redrawKeepFocus();
+}
+function stopPull(){ clearTimeout(sync.pullTimer); sync.pullTimer = 0; }
+function startPull(ms){ stopPull(); sync.pullTimer = setTimeout(pull, ms == null ? PULL_MS : ms); }
+async function pull(){
+  stopPull();
+  if (screenKey !== "editor" || !linked()) return;
+  if (!document.hidden && !sync.busy){
+    const id = meta.sid;
+    try {
+      const r = await call("lib-get", {id, rev: meta.srev}, 8000);
+      if (!r.same && meta.sid === id && !sync.busy) takeRemote(r);
+      if (sync.state === "offline"){ sync.state = "ok"; sync.fails = 0; if (sDirty()) pushNow(); paintFile(); }
+    } catch (e){
+      if (e.code === "lib_not_found" && meta.sid === id) return lostShared();
+      if (e instanceof ApiError && e.retry && sync.state !== "offline"){ sync.state = "offline"; paintFile(); }
+    }
+  }
+  if (screenKey === "editor" && linked()) startPull();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && screenKey === "editor" && linked()) startPull(0); });
+window.addEventListener("pagehide", () => { if (sDirty() && navigator.sendBeacon){   // a last save when the tab closes (text/plain: no preflight)
+  try { navigator.sendBeacon(API + "/api/lib-save", new Blob([JSON.stringify({id: meta.sid, rev: meta.srev, name: shareName(), data: JSON.parse(dataOf(draft))})], {type: "text/plain;charset=UTF-8"})); } catch (e) {}
+} });
+function redrawKeepFocus(){   // rebuild the editor without losing the field the person is typing in
+  if (screenKey !== "editor") return;
+  const a = document.activeElement; let f = null;
+  if (a && a.id && $("app").contains(a)){
+    const card = a.closest(".qcard");
+    f = {id: a.id, qid: card ? card.dataset.qid : null, i: card ? card.dataset.i : null, s: a.selectionStart, e: a.selectionEnd};
+  }
+  const y = window.scrollY;
+  drawEditor();
+  window.scrollTo(0, y);
+  if (!f) return;
+  let id = f.id;
+  if (f.qid){ const j = draft.questions.findIndex(q => q.id === f.qid); if (j < 0) return; id = "q" + j + f.id.slice(("q" + f.i).length); }
+  const el = $(id);
+  if (el){ el.focus({preventScroll: true}); try { if (f.s != null) el.setSelectionRange(f.s, f.e); } catch (e) {} }
+}
+function paintSync(el, sb){
+  const dirty = sDirty(), n = meta.sname || shareName();
+  if (sb){ sb.textContent = L("Save", "Kaydet") + (dirty ? " •" : ""); sb.dataset.dirty = dirty ? "1" : "0"; }
+  if (sync.state === "offline"){ el.className = "err"; el.textContent = L(`✗ Can't reach the quiz server. Your changes to “${n}” are kept in this browser and will be saved on the server when it's back.`, `✗ Quiz sunucusuna ulaşılamıyor. “${n}” üzerindeki değişikliklerin bu tarayıcıda tutuluyor; sunucu geri gelince oraya kaydedilecek.`); return; }
+  if (sync.state === "error"){ el.className = "err"; el.textContent = L("✗ The server did not take the last change: ", "✗ Sunucu son değişikliği kabul etmedi: ") + (sync.err || ""); return; }
+  el.className = dirty ? "help unsaved" : "help status saved";
+  el.textContent = dirty ? L(`☁ Shared on the server: “${n}” · saving…`, `☁ Sunucuda ortak: “${n}” · kaydediliyor…`)
+    : L(`☁ Shared on the server: “${n}” · every change is saved`, `☁ Sunucuda ortak: “${n}” · her değişiklik kaydediliyor`)
+      + (sync.at ? L(" · synced ", " · eşitlendi ") + new Date(sync.at).toLocaleTimeString(isTR() ? "tr-TR" : "en-GB", {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "")
+      + (sync.note ? " · " + sync.note : "");
+}
+function paintShareButtons(){
+  const on = linked();
+  const a = $("share"), b = $("sharelink"), c = $("unshare");
+  if (a) a.hidden = on;
+  if (b) b.hidden = !on;
+  if (c) c.hidden = !on;
+  const sa = $("saveas"); if (sa) sa.textContent = on ? L("Save a copy…", "Kopya kaydet…") : L("Save as…", "Farklı kaydet…");
+}
+const shareURL = id => { const u = pageBase(); u.searchParams.set("host", "1"); u.searchParams.set("quiz", id);
+  if (PARAM_API && PARAM_API !== DEFAULT_API) u.searchParams.set("api", PARAM_API); return u.href; };
+async function shareNew(copy){   // puts the quiz in the editor on the server as a new shared quiz and links the editor to it
+  if (!draft || $("qdlg")) return;
+  const why = await needLibrary();
+  if (why){ fileNote = null; const el = $("filestate"); if (el){ el.className = "err"; el.textContent = why; } return; }
+  const name = await askName(copy ? L("Save a copy on the server", "Sunucuya bir kopya kaydet") : L("Save on the server", "Sunucuya kaydet"),
+    copy ? cleanName(shareName() + L(" (copy)", " (kopya)")) : shareName(),
+    L("Everyone with the link (and everyone who opens the editor's Open… list) sees and edits this quiz.", "Linke sahip herkes (ve editörün Aç… listesini açan herkes) bu quizi görür ve düzenler."));
+  if (name == null) return;
+  draft.title = name; const t = $("qtitle"); if (t) t.value = name;
+  const d = ensureIds(JSON.parse(dataOf(draft)));
+  try {
+    const r = await call("lib-save", {name, data: d}, 15000);
+    setDraft(d, {shared: r});
+    drawEditor();
+    showLink("share", shareURL(r.id), name);
+  } catch (e){ const el = $("filestate"); if (el){ el.className = "err"; el.textContent = errText(e); } }
+}
+async function openShared(id, quiet){   // loads a shared quiz into the editor (asks first if that would lose something)
+  let r;
+  try { r = await call("lib-get", {id}, 10000); }
+  catch (e){
+    if (!quiet){ hostMsg = e.code === "lib_not_found" ? L("That shared quiz is not on the server (it may have been deleted).", "O ortak quiz sunucuda yok (silinmiş olabilir).")
+      : L("Could not open the shared quiz: ", "Ortak quiz açılamadı: ") + errText(e); drawEditor(); }
+    return false;
+  }
+  if (linked() && meta.sid === r.id){ takeRemote(r); startPull(); return true; }
+  if (unsaved()){
+    if (quiet) return false;
+    drawEditor();
+    if (!(await ask(L(`Open the shared quiz “${r.name}”? The quiz in the editor has unsaved changes; they will be lost.`, `“${r.name}” ortak quizi açılsın mı? Editördeki quizde kaydedilmemiş değişiklikler var; kaybolacaklar.`), L("Open", "Aç"), true))) return false;
+  }
+  setDraft(cleanData(r.data), {shared: r});
+  sync.at = Date.now();
+  drawEditor(); if (!quiet) window.scrollTo(0, 0);
+  return true;
+}
+async function autoShared(){   // a fresh editor (or one with an untouched shipped quiz) opens the team's latest shared quiz
+  if (linked() || !draft || !(meta.shipped && !isDirty()) || !libOk()) return;
+  let l; try { l = await call("lib-list", {}, 8000); } catch (e){ return; }
+  const x = l.quizzes && l.quizzes[0];
+  if (!x || linked() || !(meta.shipped && !isDirty()) || screenKey !== "editor" || $("qdlg")) return;
+  if (await openShared(x.id, true)){
+    hostMsg = L(`Opened the shared quiz “${x.name}”, the last one changed on the server. Open… lists the others.`, `Sunucuda en son değişen ortak quiz “${x.name}” açıldı. Diğerleri Aç… listesinde.`);
+    drawEditor();
+  }
+}
+function unshare(){
+  meta.sid = null; meta.srev = 0; meta.sbase = null; meta.sapi = null; meta.name = null; meta.shipped = false; meta.base = canon(draft); saveMeta(); stopPull();
+  sync.state = "idle"; sync.note = null;
+  fileNote = {text: L("Disconnected: this copy is only in this browser now. Changes are no longer sent to the server.", "Bağlantı kesildi: bu kopya artık yalnızca bu tarayıcıda. Değişiklikler artık sunucuya gönderilmiyor."), cls: "help"};
+  paintFile();
 }
 
 /* ---------- in-page dialogs (never window.confirm / prompt) ---------- */
@@ -959,7 +1193,7 @@ function ask(message, okText, danger){
     setTimeout(() => no.focus(), 0);
   });
 }
-function askName(title, initial){
+function askName(title, initial, help){
   return new Promise(res => {
     let m;
     const f = h("input", {class: "field", id: "dlgname", maxlength: 120, value: initial || "", autocomplete: "off", enterkeyhint: "done"});
@@ -967,6 +1201,7 @@ function askName(title, initial){
     const form = h("form", {class: "dlgbody", novalidate: true},
       h("h2", {text: title}),
       h("div", null, h("label", {class: "lbl", for: "dlgname", text: L("Name (also the quiz title)", "Ad (aynı zamanda quizin başlığı)")}), f),
+      help ? h("p", {class: "help", text: help}) : null,
       err,
       h("div", {class: "row"}, h("button", {class: "btn", type: "submit", "data-dlg": "ok", text: L("Save", "Kaydet")}),
         h("button", {class: "btn ghost", type: "button", "data-dlg": "cancel", text: L("Cancel", "Vazgeç"), onclick: () => { m.close(); res(null); }})));
@@ -1051,7 +1286,8 @@ function editURL(data){
   return u.href + "#q=" + data;
 }
 function showLink(kind, url, name){
-  const demo = kind === "demo";
+  const demo = kind === "demo", share = kind === "share";
+  const label = demo ? L("Demo link", "Deneme linki") : share ? L("Share link", "Paylaşım linki") : L("Edit link", "Düzenleme linki");
   const f = h("input", {class: "field", id: "linkfield", readonly: true, value: url, "aria-label": L("Link", "Link"), style: "font-size:16px"});
   const st = h("p", {class: "help", id: "linkstatus", role: "status"});
   const copy = async () => {
@@ -1063,15 +1299,18 @@ function showLink(kind, url, name){
       : L("Select the link above and copy it.", "Yukarıdaki linki seçip kopyala.");
   };
   let m;
-  m = modal(demo ? L("Demo link", "Deneme linki") : L("Edit link", "Düzenleme linki"), h("div", {class: "dlgbody"},
-    h("h2", {text: (demo ? L("Demo link", "Deneme linki") : L("Edit link", "Düzenleme linki")) + (name ? " · " + name : "")}),
-    h("p", {class: "muted", text: demo
+  m = modal(label, h("div", {class: "dlgbody"},
+    h("h2", {text: label + (name ? " · " + name : "")}),
+    h("p", {class: "muted", text: share
+      ? L("Send this link to the people you work with. It opens this quiz in their editor; everyone's changes are saved on the quiz server and show up in the others' editors within a few seconds.",
+          "Bu linki birlikte çalıştığın kişilere gönder. Quiz onların editöründe açılır; herkesin değişiklikleri quiz sunucusuna kaydedilir ve birkaç saniye içinde diğerlerinin editöründe görünür.")
+      : demo
       ? L("Anyone with this link can play the quiz alone in their browser, right away, without a room or a server. The link contains the questions and the answers (anyone can read them): use it for practice, not for the live competition.",
           "Bu linke sahip herkes quizi tarayıcısında, hemen, oda ya da sunucu olmadan tek başına oynayabilir. Link soruları ve cevapları içerir (herkes okuyabilir): canlı yarışma için değil, pratik için kullan.")
       : L("Open this link on another device (or send it to yourself) to edit this exact quiz there, then Save it in that browser. It contains the whole quiz, answers included.",
           "Bu linki başka bir cihazda aç (ya da kendine gönder): bu quiz orada düzenlemeye hazır açılır, sonra o tarayıcıda Kaydet. Link, cevaplar dahil quizin tamamını içerir.")}),
     f,
-    h("p", {class: "help", text: L(`${fmtInt(url.length)} characters`, `${fmtInt(url.length)} karakter`)}),
+    share ? null : h("p", {class: "help", text: L(`${fmtInt(url.length)} characters`, `${fmtInt(url.length)} karakter`)}),
     h("div", {class: "row"},
       h("button", {class: "btn", type: "button", id: "linkcopy", text: L("Copy", "Kopyala"), onclick: copy}),
       h("a", {class: "btn ghost", id: "linkopen", href: url, target: "_blank", rel: "noopener", text: demo ? L("Try it ↗", "Dene ↗") : L("Open ↗", "Aç ↗")}),
@@ -1096,7 +1335,34 @@ async function copyEditLink(){ showLink("edit", editURL(await packQuiz(toFile(dr
 /* ---------- the Open list ---------- */
 function openList(){
   const ul = h("ul", {class: "slist", id: "savedlist"});
+  const sul = h("ul", {class: "slist", id: "sharedlist"}, h("li", {class: "muted", text: L("Asking the server…", "Sunucuya soruluyor…")}));
   let m;
+  const drawShared = async () => {
+    const why = await needLibrary();
+    if (why){ sul.replaceChildren(h("li", {class: "muted", text: why})); return; }
+    let l; try { l = await call("lib-list", {}, 8000); } catch (e){ sul.replaceChildren(h("li", {class: "muted", text: errText(e)})); return; }
+    const qs = l.quizzes || [];
+    sul.replaceChildren(...(qs.length ? qs.map(x => {
+      const li = h("li", {"data-id": x.id});
+      const here = linked() && meta.sid === x.id;
+      const info = h("div", {class: "grow sinfo"}, h("b", {class: "sname", text: x.name}),
+        h("span", {class: "muted", text: L(`${x.count} questions · changed ${fmtWhen(x.updated * 1000)}`, `${x.count} soru · ${fmtWhen(x.updated * 1000)} değişti`) + (here ? L(" · open now", " · şu an açık") : "")}));
+      const msg = h("p", {class: "err", role: "alert", hidden: true});
+      const buttons = h("div", {class: "row"},
+        h("button", {class: "btn small", type: "button", "data-s": "sopen", text: L("Open", "Aç"), onclick: () => { m.close(); openShared(x.id); }}),
+        h("button", {class: "btn ghost small", type: "button", "data-s": "slink", text: L("Link", "Link"), onclick: () => { m.close(); showLink("share", shareURL(x.id), x.name); }}),
+        h("button", {class: "btn danger small", type: "button", "data-s": "sdel", text: L("Delete", "Sil"), onclick: () => {
+          buttons.replaceChildren(h("span", {class: "dlgmsg", text: L(`Delete “${x.name}” from the server, for everyone?`, `“${x.name}” sunucudan, herkes için silinsin mi?`)}),
+            h("button", {class: "btn danger small", type: "button", "data-s": "sdel-yes", text: L("Delete", "Sil"), onclick: async () => {
+              try { await call("lib-delete", {id: x.id}, 8000); } catch (e){ if (e.code !== "lib_not_found"){ msg.hidden = false; msg.textContent = errText(e); return; } }
+              if (linked() && meta.sid === x.id) unshare();
+              drawShared(); }}),
+            h("button", {class: "btn ghost small", type: "button", "data-s": "sdel-no", text: L("Keep", "Tut"), onclick: drawShared}));
+          const y = buttons.querySelector("[data-s=sdel-no]"); if (y) y.focus(); }}));
+      li.append(info, buttons, msg);
+      return li;
+    }) : [h("li", {class: "muted", text: L("No shared quizzes yet. “Save on server” puts the quiz in the editor there.", "Henüz ortak quiz yok. “Sunucuya kaydet”, editördeki quizi oraya koyar.")})]));
+  };
   const draw = () => {
     const list = savedList();
     ul.replaceChildren(...(list.length ? list.map(x => {
@@ -1124,10 +1390,14 @@ function openList(){
   };
   draw();
   m = modal(L("Saved quizzes", "Kayıtlı quizler"), h("div", {class: "dlgbody"},
-    h("div", {class: "row"}, h("h2", {class: "grow", text: L("Saved quizzes", "Kayıtlı quizler")}),
+    h("div", {class: "row"}, h("h2", {class: "grow", text: L("Shared on the server", "Sunucuda ortak")}),
       h("button", {class: "btn ghost small", type: "button", text: L("Close", "Kapat"), onclick: () => m.close()})),
+    h("p", {class: "help", text: L("Everyone on the team sees these; changes are saved for everyone.", "Ekipteki herkes bunları görür; değişiklikler herkes için kaydedilir.")}),
+    sul,
+    h("h2", {text: L("In this browser", "Bu tarayıcıda")}),
     h("p", {class: "help", text: L("Kept in this browser only. To move a quiz to another device, use its edit link (or Export JSON).", "Yalnızca bu tarayıcıda saklanır. Bir quizi başka bir cihaza taşımak için düzenleme linkini (ya da JSON dışa aktarmayı) kullan.")}),
     ul));
+  drawShared();
   setTimeout(() => { const b = ul.querySelector("button"); if (b) b.focus(); }, 0);
 }
 async function openSaved(x, m){
@@ -1177,7 +1447,7 @@ async function renderEditor(){
   stopLoop(); screenKey = "editor"; screenUpdate = null;
   if (!draft){
     draft = store.get(K_DRAFT);
-    if (draft && Array.isArray(draft.questions)) loadMeta();
+    if (draft && Array.isArray(draft.questions)){ loadMeta(); ensureIds(draft); }
     else {   // a new editor starts with the first shipped quiz (Calculating Love); an existing draft is never replaced here
       let d = null;
       for (const s of SHIPPED){ try { d = await loadShipped(s.id); break; } catch (e) {} }
@@ -1186,7 +1456,14 @@ async function renderEditor(){
     }
   }
   if (pendingEdit != null){ const data = pendingEdit; pendingEdit = null; await takeEditLink(data); }
-  drawEditor();
+  const want = params.get("quiz");
+  if (want){
+    params.delete("quiz"); history.replaceState(null, "", pageURL({host: "1"}) + location.hash);   // a reload stays on the editor
+    drawEditor();
+    await openShared(want);
+  } else drawEditor();
+  if (linked()){ if (sDirty()) pushNow(); startPull(0); }
+  else { try { if (!libOk()) serverInfo = await call("health", undefined, 6000); } catch (e) {} autoShared(); }
 }
 function drawEditor(){
   if (screenKey !== "editor") return;
@@ -1218,6 +1495,9 @@ function drawEditor(){
       h("button", {class: "btn small", type: "button", id: "save", title: L("Save (Ctrl+S)", "Kaydet (Ctrl+S)"), text: L("Save", "Kaydet"), onclick: () => doSave(false)}),
       h("button", {class: "btn ghost small", type: "button", id: "saveas", text: L("Save as…", "Farklı kaydet…"), onclick: () => doSave(true)}),
       h("button", {class: "btn ghost small", type: "button", id: "openlist", text: openLabel(), onclick: openList}),
+      h("button", {class: "btn small", type: "button", id: "share", text: L("☁ Save on server", "☁ Sunucuya kaydet"), title: L("Share this quiz with your team: every change is saved on the quiz server", "Bu quizi ekibinle paylaş: her değişiklik quiz sunucusuna kaydedilir"), onclick: () => shareNew(false)}),
+      h("button", {class: "btn ghost small", type: "button", id: "sharelink", hidden: true, text: L("Share link", "Paylaşım linki"), onclick: () => showLink("share", shareURL(meta.sid), meta.sname)}),
+      h("button", {class: "btn ghost small", type: "button", id: "unshare", hidden: true, text: L("Disconnect", "Bağlantıyı kes"), title: L("Keep a copy only in this browser; stop sending changes to the server", "Yalnızca bu tarayıcıda bir kopya tut; değişiklikleri sunucuya göndermeyi bırak"), onclick: unshare}),
       h("span", {class: "grow"}),
       h("button", {class: "btn ghost small", type: "button", id: "editlink", text: L("Copy edit link", "Düzenleme linkini kopyala"), onclick: () => copyEditLink()}),
       h("button", {class: "btn ghost small", type: "button", id: "demolink", text: L("Copy demo link", "Deneme linkini kopyala"), onclick: () => copyDemoLink($("filestate"))})),
@@ -1252,8 +1532,8 @@ function drawEditor(){
     h("div", {class: "row"}, h("h1", {class: "grow", text: L("Quiz editor", "Quiz editörü")}),
       h("a", {class: "linkish", href: pageURL({}), onclick: () => sess.del(K_ROLE), text: L("Join as a player instead", "Oyuncu olarak katıl")})),
     msg, offer, fileBar,
-    h("p", {class: "muted", text: L("Questions are saved in this browser. Open a room to show a QR code; players join on their phones. No timers: you reveal each answer when you are ready.",
-      "Sorular bu tarayıcıda saklanır. Oda açınca bir QR kod çıkar; oyuncular telefonlarından katılır. Süre yok: her cevabı hazır olduğunda sen gösterirsin.")}),
+    h("p", {class: "muted", text: L("Questions are saved in this browser, and on the quiz server for the whole team once the quiz is shared (☁). Open a room to show a QR code; players join on their phones. No timers: you reveal each answer when you are ready.",
+      "Sorular bu tarayıcıda, quiz paylaşılınca (☁) da tüm ekip için quiz sunucusunda saklanır. Oda açınca bir QR kod çıkar; oyuncular telefonlarından katılır. Süre yok: her cevabı hazır olduğunda sen gösterirsin.")}),
     srv,
     h("div", {class: "row"},
       h("button", {class: "btn ghost small", type: "button", id: "loadcl", text: L("Load “Calculating Love”", "“Calculating Love”ı yükle"), onclick: async () => {
@@ -1286,7 +1566,7 @@ function questionCard(q, i, errs){
   const sel = h("select", {"aria-label": L("Question type", "Soru türü")},
     Object.entries(TYPE_NAMES()).map(([t, name]) => h("option", {value: t, selected: q.type === t, text: name})));
   sel.addEventListener("change", () => {
-    const b = blank(sel.value); b.text = q.text; b.note = q.note; b.anonymous = !!q.anonymous;
+    const b = blank(sel.value); b.id = q.id; b.text = q.text; b.note = q.note; b.anonymous = !!q.anonymous;
     draft.questions[i] = b; saveDraft(); drawEditor();
   });
   const move = d => { const j = i + d; const a = draft.questions; [a[i], a[j]] = [a[j], a[i]]; saveDraft(); drawEditor(); };
@@ -1323,7 +1603,7 @@ function questionCard(q, i, errs){
         ? h("input", {type: "checkbox", name: id + "m", checked: q.corrects.includes(j), "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`),
             onchange: ev => { const set_ = new Set(q.corrects); if (ev.target.checked) set_.add(j); else set_.delete(j); q.corrects = [...set_].sort((x, y) => x - y); saveDraft(); }})
         : h("input", {type: "radio", name: id + "c", checked: q.correct === j, "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`), onchange: () => set("correct", j)});
-      const t = h("input", {class: "field", value: o, maxlength: 120, placeholder: L("Option ", "Seçenek ") + LETTERS[j], "aria-label": L("Option ", "Seçenek ") + LETTERS[j]});
+      const t = h("input", {class: "field", id: id + "o" + j, value: o, maxlength: 120, placeholder: L("Option ", "Seçenek ") + LETTERS[j], "aria-label": L("Option ", "Seçenek ") + LETTERS[j]});
       t.addEventListener("input", () => { q.options[j] = t.value; saveDraft(); });
       return h("div", {class: "optrow"}, h("span", {class: "opt-letter c" + j, text: LETTERS[j]}), mark, t,
         h("button", {class: "ibtn", type: "button", disabled: q.options.length <= 2, title: L("Remove option", "Seçeneği sil"), "aria-label": L("Remove option", "Seçeneği sil"), text: "✕",
@@ -1357,7 +1637,7 @@ function questionCard(q, i, errs){
   }
   const note = h("input", {class: "field", id: id + "n", maxlength: 400, value: q.note || "", placeholder: L("e.g. the source, shown with the answer", "ör. kaynak, cevapla birlikte gösterilir")});
   note.addEventListener("input", () => set("note", note.value));
-  return h("section", {class: "card qcard", "aria-label": L("Question ", "Soru ") + (i + 1)}, head,
+  return h("section", {class: "card qcard", "data-qid": q.id, "data-i": String(i), "aria-label": L("Question ", "Soru ") + (i + 1)}, head,
     field(L("Question", "Soru"), text), flags, body,
     field(L("Note on the answer screen (optional)", "Cevap ekranında not (isteğe bağlı)"), note),
     errs ? h("p", {class: "qerr", text: errs.join(" ")}) : null);

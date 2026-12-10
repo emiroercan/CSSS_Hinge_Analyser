@@ -20,6 +20,18 @@ browsers send no preflight. Secrets travel in the body, never in the URL.
     POST /api/answer   {room, id, token, q, answer}   {ok, answer}                 player answers (until reveal)
     POST /api/react    {emoji, cid}                   {ok, seq, wait}              live reaction from a phone (1.2)
     POST /api/reactions {after}                       {cursor, reactions:[{seq, emoji}]}   presenter screen poll (1.2)
+    POST /api/lib-list  {}                            {quizzes:[{id, name, rev, updated, count}]}   shared quizzes (1.3)
+    POST /api/lib-get   {id, rev?}                    {id, name, rev, updated, data}, or {rev, same}
+    POST /api/lib-save  {id?, rev?, name, data}       {id, name, rev, updated}; 409 "conflict" with the current copy
+    POST /api/lib-delete {id}                         {ok}
+
+Shared quizzes (1.3) are the quiz editor's drafts, kept on the server so that several people edit the same quiz: every
+change in an editor that is linked to a shared quiz is saved here within a second, and the other editors pick it up
+within a few seconds. A save names the revision it was made from (rev); if someone else saved in between, the reply is
+409 "conflict" with the current copy, and the editor merges (question by question) and saves again. There is no
+password: anyone who can reach the API can list, change and delete shared quizzes (they hold quiz questions only). They
+are kept in a second JSON file beside the snapshot (--library, default quiz-library.json), never expire, and are never
+served as files.
 
 Live reactions (1.2) are one global channel, separate from the rooms: only an emoji from REACT_EMOJI is accepted, one
 per client id (cid, a random string the phone keeps) every REACT_COOLDOWN seconds, at most REACT_RATE per second in all.
@@ -47,9 +59,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-VERSION = "1.2"
+VERSION = "1.3"
 # what this server can do beyond 1.0; quiz.html reads it from /api/health before it opens a room
-FEATURES = ["bounds", "anonymous", "multi", "poll", "react"]
+FEATURES = ["bounds", "anonymous", "multi", "poll", "react", "library"]
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
 CODE_LEN = 5
 NAME_MAX = 30
@@ -68,9 +80,15 @@ TYPES = ("choice", "text", "number", "percent")
 PHASES = ("lobby", "question", "reveal", "board", "final")
 PERCENT_TOLERANCE = 25
 
-CONF = {"prefix": "/quiz-api", "max_rooms": 200, "max_players": 60, "ttl": 12 * 3600, "data": None, "static": None, "verbose": False}
+LIB_MAX = 500                # shared quizzes at most
+LIB_DATA_MAX = 256 * 1024    # one shared quiz's JSON at most (the same as a new room's quiz)
+LIB_BODY_MAX = LIB_DATA_MAX + 8 * 1024
+CONF = {"prefix": "/quiz-api", "max_rooms": 200, "max_players": 60, "ttl": 12 * 3600, "data": None, "library": None, "static": None,
+        "verbose": False}
 LOCK = threading.RLock()
 ROOMS = {}
+LIB = {}                     # id -> {id, name, rev, updated, data}; under LOCK
+LIB_DIRTY = threading.Event()
 DIRTY = threading.Event()
 STOP = threading.Event()
 
@@ -708,7 +726,133 @@ def do_reactions(body):
         return {"cursor": seq, "reactions": out[-REACT_READ_MAX:]}
 
 
+# ---------------------------------------------------------------- shared quizzes (1.3)
+LIB_ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
+
+
+def lib_id(x):
+    x = str(x or "").strip()
+    if not (4 <= len(x) <= 24) or not all(c.isascii() and (c.isalnum() or c in "-_") for c in x):
+        raise Err(400, "bad_input", "id must be 4 to 24 letters, digits, '-' or '_'")
+    return x
+
+
+def lib_get_entry(x):
+    e = LIB.get(lib_id(x))
+    if not e:
+        raise Err(404, "lib_not_found", "no shared quiz with this id (it may have been deleted)")
+    return e
+
+
+def lib_clean_data(data):
+    """An editor draft: {title, questions:[…]}. Only its shape and size are checked here (a draft may be unfinished);
+    the full checks run when a room is opened with it."""
+    if not isinstance(data, dict) or not isinstance(data.get("questions"), list) or not isinstance(data.get("title", ""), str):
+        raise Err(400, "bad_input", "data must be a quiz draft: {title, questions: [...]}")
+    if len(data["questions"]) > QUESTIONS_MAX or not all(isinstance(q, dict) for q in data["questions"]):
+        raise Err(400, "bad_input", f"at most {QUESTIONS_MAX} questions, each an object")
+    if len(data.get("title", "")) > TITLE_MAX:
+        raise Err(400, "bad_input", f"the title is longer than {TITLE_MAX} characters")
+    if len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > LIB_DATA_MAX:
+        raise Err(413, "too_large", f"the quiz is larger than {LIB_DATA_MAX // 1024} KB")
+    return data
+
+
+def lib_public(e, data=True):
+    out = {"id": e["id"], "name": e["name"], "rev": e["rev"], "updated": e["updated"]}
+    if data:
+        out["data"] = e["data"]
+    else:
+        out["count"] = len(e["data"].get("questions", []))
+    return out
+
+
+def do_lib_list(body):
+    with LOCK:
+        items = sorted(LIB.values(), key=lambda e: e["updated"], reverse=True)
+        return {"quizzes": [lib_public(e, data=False) for e in items]}
+
+
+def do_lib_get(body):
+    with LOCK:
+        e = lib_get_entry(body.get("id"))
+        if body.get("rev") == e["rev"]:
+            return {"rev": e["rev"], "same": True}
+        return lib_public(e)
+
+
+def do_lib_save(body):
+    name = clean_str(body.get("name"), TITLE_MAX, "name")
+    data = lib_clean_data(body.get("data"))
+    with LOCK:
+        if body.get("id") is None:
+            if len(LIB) >= LIB_MAX:
+                raise Err(503, "library_full", f"the server already keeps {LIB_MAX} shared quizzes; delete some first")
+            for _ in range(1000):
+                x = "".join(secrets.choice(LIB_ID_ALPHABET) for _ in range(8))
+                if x not in LIB:
+                    break
+            e = LIB[x] = {"id": x, "name": name, "rev": 1, "updated": now(), "data": data}
+        else:
+            e = lib_get_entry(body.get("id"))
+            if body.get("rev") != e["rev"]:
+                raise Err(409, "conflict", "someone else saved this quiz in the meantime", current=lib_public(e))
+            e.update(name=name, rev=e["rev"] + 1, updated=now(), data=data)
+        LIB_DIRTY.set()
+        DIRTY.set()
+        return lib_public(e, data=False)
+
+
+def do_lib_delete(body):
+    with LOCK:
+        e = lib_get_entry(body.get("id"))
+        del LIB[e["id"]]
+        LIB_DIRTY.set()
+        DIRTY.set()
+        return {"ok": True}
+
+
 # ---------------------------------------------------------------- snapshot
+
+def write_json(path, data, mode):
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def save_library():
+    path = CONF["library"]
+    if not path or not LIB_DIRTY.is_set():
+        return
+    with LOCK:
+        LIB_DIRTY.clear()
+        data = json.dumps({"version": 1, "saved": now(), "quizzes": LIB}, ensure_ascii=False, separators=(",", ":"))
+    try:
+        write_json(path, data, 0o600)
+    except Exception:
+        LIB_DIRTY.set()
+        raise
+
+
+def load_library():
+    path = CONF["library"]
+    if not path or not path.exists():
+        return 0
+    try:
+        items = json.loads(path.read_text(encoding="utf-8")).get("quizzes", {})
+    except Exception as e:  # a broken file must not stop the server; it is kept aside and not overwritten
+        bad = path.with_name(path.name + ".broken-" + time.strftime("%Y%m%d-%H%M%S"))
+        log(f"could not read the shared quizzes {path}: {e}; moved it to {bad} and starting empty")
+        os.replace(path, bad)
+        return 0
+    for x, e in items.items():
+        if isinstance(e, dict) and isinstance(e.get("data"), dict) and isinstance(e.get("rev"), int):
+            LIB[x] = e
+    return len(LIB)
 
 def save_snapshot():
     path = CONF["data"]
@@ -716,13 +860,7 @@ def save_snapshot():
         return
     with LOCK:
         data = json.dumps({"version": 1, "saved": now(), "rooms": ROOMS}, ensure_ascii=False, separators=(",", ":"))
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    write_json(path, data, 0o600)
 
 
 def load_snapshot():
@@ -756,6 +894,10 @@ def saver():
                 save_snapshot()
             except Exception as e:
                 log(f"snapshot write failed: {e}")
+            try:
+                save_library()
+            except Exception as e:
+                log(f"shared quizzes write failed: {e}")
 
 
 def log(msg):
@@ -766,7 +908,8 @@ def log(msg):
 # ---------------------------------------------------------------- HTTP
 
 ROUTES = {"create": do_create, "host": do_host, "action": do_action, "join": do_join, "poll": do_poll, "answer": do_answer,
-          "react": do_react, "reactions": do_reactions}
+          "react": do_react, "reactions": do_reactions,
+          "lib-list": do_lib_list, "lib-get": do_lib_get, "lib-save": do_lib_save, "lib-delete": do_lib_delete}
 CONFIG_JS = (b"// Served by quiz_server.py: the quiz API is on this same address.\n"
              b"window.QUIZ_API = \"\";\n")
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -896,7 +1039,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
-            limit = CREATE_BODY_MAX if name == "create" else BODY_MAX
+            limit = CREATE_BODY_MAX if name == "create" else LIB_BODY_MAX if name == "lib-save" else BODY_MAX
             if length < 0 or length > limit:
                 self.close_connection = True
                 raise Err(413, "too_large", f"request body larger than {limit // 1024} KB")
@@ -927,6 +1070,7 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8787)
     ap.add_argument("--static", metavar="DIR", help="also serve the site's files from DIR (the repo folder)")
     ap.add_argument("--data", metavar="FILE", help="snapshot file (default: quiz-state.json beside this script)")
+    ap.add_argument("--library", metavar="FILE", help="shared quizzes file (default: quiz-library.json beside the snapshot)")
     ap.add_argument("--prefix", default="/quiz-api",
                     help="path prefix to ignore if a reverse proxy passes it on (default /quiz-api; '' for none)")
     ap.add_argument("--max-players", type=int, default=60)
@@ -937,11 +1081,13 @@ def main(argv=None):
     CONF.update(prefix=a.prefix.rstrip("/"), max_players=a.max_players, max_rooms=a.max_rooms, ttl=a.ttl_hours * 3600, verbose=a.verbose)
     CONF["data"] = Path(a.data).resolve() if a.data else Path(__file__).resolve().with_name("quiz-state.json")
     CONF["data"].parent.mkdir(parents=True, exist_ok=True)
+    CONF["library"] = Path(a.library).resolve() if a.library else CONF["data"].with_name("quiz-library.json")
     if a.static:
         CONF["static"] = Path(a.static).resolve()
         if not (CONF["static"] / "quiz.html").exists():
             log(f"warning: {CONF['static']} has no quiz.html")
     n = load_snapshot()
+    nl = load_library()
     srv = Server((a.host, a.port), Handler)
     t = threading.Thread(target=saver, daemon=True)
     t.start()
@@ -950,7 +1096,7 @@ def main(argv=None):
         threading.Thread(target=srv.shutdown, daemon=True).start()
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    log(f"quiz server {VERSION} on http://{a.host}:{a.port}  (rooms restored: {n}, snapshot: {CONF['data']}"
+    log(f"quiz server {VERSION} on http://{a.host}:{a.port}  (rooms restored: {n}, shared quizzes: {nl}, snapshot: {CONF['data']}"
         + (f", site: {CONF['static']}" if CONF["static"] else "") + ")")
     try:
         srv.serve_forever(poll_interval=0.5)
@@ -961,6 +1107,10 @@ def main(argv=None):
             save_snapshot()
         except Exception as e:
             log(f"final snapshot failed: {e}")
+        try:
+            save_library()
+        except Exception as e:
+            log(f"final shared quizzes write failed: {e}")
         srv.server_close()
         log("stopped")
 
