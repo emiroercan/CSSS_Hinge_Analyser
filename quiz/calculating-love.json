@@ -1,0 +1,77 @@
+{
+  "format": "calculating-love-quiz",
+  "version": 1,
+  "title": "Calculating Love",
+  "questions": [
+    {
+      "type": "choice",
+      "text": "Hangi dating app'leri kullandınız?",
+      "options": [
+        "Tinder",
+        "Bumble",
+        "Hinge",
+        "Other",
+        "None"
+      ],
+      "multi": true,
+      "correct": [],
+      "anonymous": true
+    },
+    {
+      "type": "choice",
+      "text": "Diyelim ki çok az tanıdığın biriyle birlikte bir suç işleyip yakalandınız. Avukatın alabileceğiniz cezaların şunlar olduğunu söylüyor:\n\nEğer ikiniz de susarsanız 3'er yıl,\nİkiniz de karşı tarafı suçlarsanız 5'er yıl,\nBiriniz susar, diğeriniz karşı tarafı suçlarsa 0 yıl ve 10 yıl hapis cezası alacaksınız.\n\nKarşı tarafla iletişimin yok. En az hapis yatmak için en rasyonel olan seçenek hangisi?",
+      "options": [
+        "Sus (3 veya 10 yıl)",
+        "Suçu karşı tarafa at (0 veya 5 yıl)",
+        "Karşı tarafa bağlı"
+      ],
+      "correct": 1
+    },
+    {
+      "type": "choice",
+      "text": "Diyelim ki çok az tanıdığın biriyle birlikte bir suç işleyip yakalandınız. Avukatın alabileceğiniz cezaların şunlar olduğunu söylüyor:\n\nEğer ikiniz de susarsanız 3'er yıl,\nİkiniz de karşı tarafı suçlarsanız 5'er yıl,\nBiriniz susar, diğeriniz karşı tarafı suçlarsa suçlayan 6 yıl ve susan 8 yıl ceza alacak.\n\nKarşı tarafla iletişimin yok. Bu durumda en rasyonel seçenek hangisi?",
+      "options": [
+        "Sus (3 ya da 8 yıl)",
+        "Suçu karşı tarafa at (5 ya da 6 yıl)",
+        "Karşı tarafa bağlı"
+      ],
+      "correct": 2
+    },
+    {
+      "type": "percent",
+      "text": "Bir eşleşmeden sonra ilk mesajın yüzde kaçı erkekler tarafından gönderilmiştir?",
+      "answer": 79,
+      "tolerance": 29
+    },
+    {
+      "type": "choice",
+      "text": "Hangi noktalama işareti kim tarafından daha fazla kullanılmaktadır?",
+      "options": [
+        "! Erkekler, ? Kadınlar",
+        "! Kadınlar, ? Erkekler",
+        "İkisi de erkekler",
+        "İkisi de kadınlar",
+        "İkisi de neredeyse eşit"
+      ],
+      "correct": 1
+    },
+    {
+      "type": "choice",
+      "text": "Peki toplamda hangisi daha çok kullanılmıştır?",
+      "options": [
+        "!",
+        "?",
+        "Hemen hemen eşit"
+      ],
+      "correct": 1
+    },
+    {
+      "type": "number",
+      "text": "İnsanların birbirine iletişim bilgilerini verdiği ortanca mesaj kaçıncıdır?",
+      "answer": 22,
+      "low": 20,
+      "high": 100,
+      "unit": "Messages"
+    }
+  ]
+}

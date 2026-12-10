@@ -29,6 +29,7 @@ function mk(area){
 }
 const store = mk(() => localStorage), sess = mk(() => sessionStorage);
 const K_PLAYER = "quiz-player", K_HOST = "quiz-host", K_DRAFT = "quiz-draft", K_ROLE = "quiz-role";
+const K_SAVED = "quiz-saved", K_META = "quiz-draft-meta", K_DEMO = "quiz-demo";   // saved quizzes; what the draft is; demo progress (tab)
 
 /* ---------- API address ---------- */
 function cleanBase(s){
@@ -172,9 +173,13 @@ function stopLoop(){ loopId++; clearTimeout(loopTimer); loopNow = null; setNet(n
 document.addEventListener("visibilitychange", () => { if (!document.hidden && loopNow) loopNow(); });
 
 /* ---------- role ---------- */
-let role = "player";
-function pickRole(){
-  if (params.get("host") === "1") role = "host";
+let role = "player", pendingEdit = null;
+// #demo=<data>: solo practice, no server.  #q=<data>: the editor with this quiz (an "edit link"). The data never reaches a server.
+function hashArg(){ const m = /^#(demo|q)=([\s\S]*)$/.exec(location.hash || ""); return m ? {kind: m[1], data: m[2]} : null; }
+function pickRole(link){
+  if (link && link.kind === "demo") role = "demo";
+  else if (link && link.kind === "q"){ role = "host"; pendingEdit = link.data; }
+  else if (params.get("host") === "1") role = "host";
   else if (params.get("room")) role = "player";
   else role = sess.get(K_ROLE) === "host" ? "host" : "player";   // the analyser's overlay reloads this page without ?host=1
   if (role === "host") sess.set(K_ROLE, "host");
@@ -858,11 +863,298 @@ function needs(file){
 const FEATURE_NAMES = () => ({anonymous: L("anonymous questions", "anonim sorular"), multi: L("several-answer questions", "çok cevaplı sorular"),
   poll: L("questions without a correct answer (polls)", "doğru cevabı olmayan sorular (anketler)"), bounds: L("lowest/highest scoring answers", "puan alan en düşük/en yüksek cevap")});
 let serverInfo = null;
-function saveDraft(){ store.set(K_DRAFT, draft); }
-async function loadSample(){
-  const r = await fetch(new URL("quiz/sample-quiz.json", location.href).href, {cache: "no-store"});
+function saveDraft(){ store.set(K_DRAFT, draft); paintFile(); }
+// quizzes that ship with the site (quiz/*.json); the first one is what a new editor starts with
+const SHIPPED = [{id: "calculating-love", file: "quiz/calculating-love.json"}, {id: "sample", file: "quiz/sample-quiz.json"}];
+async function loadShipped(id){
+  const s = SHIPPED.find(x => x.id === id);
+  const r = await fetch(new URL(s.file, location.href).href, {cache: "no-store"});
   if (!r.ok) throw new Error("HTTP " + r.status);
   return fromFile(await r.json());
+}
+const loadSample = () => loadShipped("sample");
+
+/* ---------- what the draft is: meta = {name: the saved quiz it is (or null), shipped: loaded untouched from quiz/, base: its
+   content when it was last opened or saved}. Unsaved changes = the content differs from base. ---------- */
+let meta = {name: null, shipped: false, base: null};
+const canon = d => JSON.stringify(toFile(d));
+const isDirty = () => !!draft && meta.base !== canon(draft);
+const hasContent = d => !!d && d.questions.some(q => q.text.trim());
+// replacing the draft would lose something: it has questions and is neither saved as it is nor an untouched shipped quiz
+const unsaved = () => hasContent(draft) && (isDirty() || (!meta.name && !meta.shipped));
+function setDraft(d, how){
+  draft = d; edErrors = null; fileNote = null;
+  meta = {name: (how && how.name) || null, shipped: !!(how && how.shipped), base: canon(d)};
+  store.set(K_META, meta); saveDraft();
+}
+function loadMeta(){
+  const m = store.get(K_META);
+  meta = m && typeof m === "object" ? {name: typeof m.name === "string" ? m.name : null, shipped: !!m.shipped, base: typeof m.base === "string" ? m.base : null}
+    : {name: null, shipped: false, base: null};   // a draft from before saved quizzes existed: treated as unsaved
+}
+
+/* ---------- saved quizzes (localStorage "quiz-saved": [{name, savedAt, quiz}], newest first; quiz = the export JSON) ---------- */
+const cleanName = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 120);
+function savedList(){
+  const l = store.get(K_SAVED);
+  return Array.isArray(l) ? l.filter(x => x && typeof x.name === "string" && x.name && x.quiz && Array.isArray(x.quiz.questions)) : [];
+}
+function writeSaved(list){ try { localStorage.setItem(K_SAVED, JSON.stringify(list)); return true; } catch (e){ return false; } }
+const fmtWhen = t => new Date(t).toLocaleString(isTR() ? "tr-TR" : "en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+let fileNote = null;   // {text, cls}: the last save's result, shown in the file bar until the next edit
+async function doSave(asNew){
+  if (!draft || screenKey !== "editor" || $("qdlg")) return;
+  let name = cleanName(draft.title);
+  if (asNew || !name){
+    name = await askName(asNew ? L("Save as", "Farklı kaydet") : L("Save the quiz", "Quizi kaydet"), name || (meta.name || ""));
+    if (name == null) return;
+  }
+  const list = savedList(), i = list.findIndex(x => x.name === name);
+  if (i >= 0 && name !== meta.name && !(await ask(L(`There is already a saved quiz called “${name}”. Replace it with this one?`, `“${name}” adında kayıtlı bir quiz zaten var. Bununla değiştirilsin mi?`), L("Replace", "Değiştir"), true))) return;
+  draft.title = name;
+  const t = $("qtitle"); if (t) t.value = name;
+  if (i >= 0) list.splice(i, 1);
+  list.unshift({name, savedAt: Date.now(), quiz: toFile(draft)});
+  if (!writeSaved(list)){ fileNote = {text: L("✗ Could not save: this browser's storage is full or switched off.", "✗ Kaydedilemedi: bu tarayıcının depolama alanı dolu ya da kapalı."), cls: "err"}; paintFile(); return; }
+  meta = {name, shipped: false, base: canon(draft)}; store.set(K_META, meta);
+  fileNote = {text: L(`✓ Saved “${name}” in this browser`, `✓ “${name}” bu tarayıcıya kaydedildi`), cls: "help status saved"};
+  saveDraft();
+  const ob = $("openlist"); if (ob) ob.textContent = openLabel();
+}
+const openLabel = () => L("Open…", "Aç…") + " (" + savedList().length + ")";
+function paintFile(){
+  const el = $("filestate"), sb = $("save");
+  if (!el || !draft) return;
+  const dirty = isDirty();
+  if (sb){ sb.textContent = L("Save", "Kaydet") + (dirty || !meta.name ? " •" : ""); sb.dataset.dirty = dirty ? "1" : "0"; }
+  if (fileNote && !dirty){ el.className = fileNote.cls; el.textContent = fileNote.text; return; }
+  fileNote = null;
+  const s = meta.name ? savedList().find(x => x.name === meta.name) : null;
+  if (meta.name && !dirty){ el.className = "help status saved"; el.textContent = L(`Open: “${meta.name}”, saved`, `Açık: “${meta.name}”, kaydedildi`) + (s ? " " + fmtWhen(s.savedAt) : ""); }
+  else if (meta.name){ el.className = "help unsaved"; el.textContent = L(`Open: “${meta.name}” · unsaved changes`, `Açık: “${meta.name}” · kaydedilmemiş değişiklikler var`); }
+  else if (meta.shipped && !dirty){ el.className = "help"; el.textContent = L("A quiz that ships with the site, not in your saved quizzes yet.", "Siteyle gelen bir quiz; henüz kayıtlı quizlerinde değil."); }
+  else { el.className = "help unsaved"; el.textContent = L("Not saved yet · Save keeps it in this browser under its title.", "Henüz kaydedilmedi · Kaydet, quizi başlığıyla bu tarayıcıda saklar."); }
+}
+
+/* ---------- in-page dialogs (never window.confirm / prompt) ---------- */
+function modal(label, body, onCancel){
+  const old = $("qdlg"); if (old && old._cancel) old._cancel();
+  const prev = document.activeElement;
+  const d = h("div", {class: "dlg", id: "qdlg", role: "dialog", "aria-modal": "true", "aria-label": label});
+  const onKey = ev => { if (ev.key === "Escape"){ ev.stopPropagation(); d._cancel(); } };   // also when focus fell back to the page
+  const close = () => { d.remove(); document.removeEventListener("keydown", onKey, true); if (prev && prev.focus && document.contains(prev)) { try { prev.focus(); } catch (e) {} } };
+  d._cancel = () => { close(); if (onCancel) onCancel(); };
+  d.addEventListener("click", ev => { if (ev.target === d) d._cancel(); });
+  document.addEventListener("keydown", onKey, true);
+  d.append(h("div", {class: "card"}, body));
+  document.body.append(d);
+  return {el: d, close};
+}
+function ask(message, okText, danger){
+  return new Promise(res => {
+    let m;
+    const yes = h("button", {class: danger ? "btn danger" : "btn", type: "button", "data-dlg": "ok", text: okText || L("OK", "Tamam"), onclick: () => { m.close(); res(true); }});
+    const no = h("button", {class: "btn ghost", type: "button", "data-dlg": "cancel", text: L("Cancel", "Vazgeç"), onclick: () => { m.close(); res(false); }});
+    m = modal(okText || "", h("div", {class: "dlgbody"}, h("p", {class: "dlgmsg", text: message}), h("div", {class: "row"}, yes, no)), () => res(false));
+    setTimeout(() => no.focus(), 0);
+  });
+}
+function askName(title, initial){
+  return new Promise(res => {
+    let m;
+    const f = h("input", {class: "field", id: "dlgname", maxlength: 120, value: initial || "", autocomplete: "off", enterkeyhint: "done"});
+    const err = h("p", {class: "err", role: "alert"});
+    const form = h("form", {class: "dlgbody", novalidate: true},
+      h("h2", {text: title}),
+      h("div", null, h("label", {class: "lbl", for: "dlgname", text: L("Name (also the quiz title)", "Ad (aynı zamanda quizin başlığı)")}), f),
+      err,
+      h("div", {class: "row"}, h("button", {class: "btn", type: "submit", "data-dlg": "ok", text: L("Save", "Kaydet")}),
+        h("button", {class: "btn ghost", type: "button", "data-dlg": "cancel", text: L("Cancel", "Vazgeç"), onclick: () => { m.close(); res(null); }})));
+    form.addEventListener("submit", ev => {
+      ev.preventDefault();
+      const n = cleanName(f.value);
+      if (!n){ err.textContent = L("Give the quiz a name.", "Quize bir ad ver."); f.focus(); return; }
+      m.close(); res(n);
+    });
+    m = modal(title, form, () => res(null));
+    setTimeout(() => { f.focus(); f.select(); }, 0);
+  });
+}
+
+/* ---------- links: the quiz JSON, deflate-raw compressed ("z.") or plain ("b."), base64url, in the address's #hash
+   (the part after # never reaches GitHub's or any other server) ---------- */
+const LINK_MAX = 400000, JSON_MAX = 256 * 1024;   // the quiz JSON at most 256 KB, as the server's limit for a new room
+class LinkError extends Error { constructor(code, detail){ super(code); this.code = code; this.detail = detail; } }
+function b64uEncode(bytes){
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64uDecode(s){
+  if (!/^[A-Za-z0-9_-]+$/.test(s) || s.length % 4 === 1) throw new LinkError("broken");
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4));
+  const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+async function packQuiz(file){
+  const bytes = new TextEncoder().encode(JSON.stringify({title: file.title, questions: file.questions}));
+  if (typeof CompressionStream === "function"){
+    try {
+      const z = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+      return "z." + b64uEncode(new Uint8Array(z));
+    } catch (e) {}   // a browser without "deflate-raw": plain below
+  }
+  return "b." + b64uEncode(bytes);
+}
+async function unpackQuiz(data){
+  if (typeof data !== "string" || !data) throw new LinkError("broken");
+  if (data.length > LINK_MAX) throw new LinkError("too_large");
+  const m = /^([zb])\.([A-Za-z0-9_-]+)$/.exec(data);
+  if (!m) throw new LinkError("broken");
+  let bytes = b64uDecode(m[2]);
+  if (m[1] === "z"){
+    let ds;
+    try { ds = new DecompressionStream("deflate-raw"); } catch (e){ throw new LinkError("old_browser"); }
+    const rd = new Blob([bytes]).stream().pipeThrough(ds).getReader();
+    const parts = []; let n = 0;
+    try {
+      for (;;){
+        const {done, value} = await rd.read();
+        if (done) break;
+        n += value.length;
+        if (n > JSON_MAX){ rd.cancel().catch(() => {}); throw new LinkError("too_large"); }
+        parts.push(value);
+      }
+    } catch (e){ throw e instanceof LinkError ? e : new LinkError("broken"); }
+    bytes = new Uint8Array(n); let o = 0;
+    parts.forEach(p => { bytes.set(p, o); o += p.length; });
+  } else if (bytes.length > JSON_MAX) throw new LinkError("too_large");
+  let obj;
+  try { obj = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(bytes)); } catch (e){ throw new LinkError("broken"); }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj) || !Array.isArray(obj.questions)) throw new LinkError("broken");
+  return obj;
+}
+function linkErrText(e){
+  switch (e && e.code){
+    case "too_large": return L("The quiz in this link is too large.", "Bu linkteki quiz çok büyük.");
+    case "old_browser": return L("This browser is too old to open this link. Try a current Chrome, Safari or Firefox.", "Bu tarayıcı bu linki açamayacak kadar eski. Güncel bir Chrome, Safari ya da Firefox dene.");
+    case "bad_quiz": case "bad_input": return L("The quiz in this link has a problem: ", "Bu linkteki quizde bir sorun var: ") + e.message;
+    default: return L("This link is broken or incomplete (maybe it was cut off when it was copied).", "Bu link bozuk ya da eksik (kopyalanırken kesilmiş olabilir).");
+  }
+}
+function pageBase(){ const u = new URL(location.href); u.search = ""; u.hash = ""; return u; }
+const demoURL = data => pageBase().href + "#demo=" + data;
+function editURL(data){
+  const u = pageBase(); u.searchParams.set("host", "1");
+  if (PARAM_API && PARAM_API !== DEFAULT_API) u.searchParams.set("api", PARAM_API);
+  return u.href + "#q=" + data;
+}
+function showLink(kind, url, name){
+  const demo = kind === "demo";
+  const f = h("input", {class: "field", id: "linkfield", readonly: true, value: url, "aria-label": L("Link", "Link"), style: "font-size:16px"});
+  const st = h("p", {class: "help", id: "linkstatus", role: "status"});
+  const copy = async () => {
+    let done = false;
+    try { if (navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(url); done = true; } } catch (e) {}
+    if (!done){ try { f.focus(); f.select(); done = document.execCommand("copy"); } catch (e) {} }
+    st.className = done ? "help status saved" : "help";
+    st.textContent = done ? L("✓ Copied. Paste it anywhere: a message, a mail, a note.", "✓ Kopyalandı. İstediğin yere yapıştır: mesaj, e-posta, not.")
+      : L("Select the link above and copy it.", "Yukarıdaki linki seçip kopyala.");
+  };
+  let m;
+  m = modal(demo ? L("Demo link", "Deneme linki") : L("Edit link", "Düzenleme linki"), h("div", {class: "dlgbody"},
+    h("h2", {text: (demo ? L("Demo link", "Deneme linki") : L("Edit link", "Düzenleme linki")) + (name ? " · " + name : "")}),
+    h("p", {class: "muted", text: demo
+      ? L("Anyone with this link can play the quiz alone in their browser, right away, without a room or a server. The link contains the questions and the answers (anyone can read them): use it for practice, not for the live competition.",
+          "Bu linke sahip herkes quizi tarayıcısında, hemen, oda ya da sunucu olmadan tek başına oynayabilir. Link soruları ve cevapları içerir (herkes okuyabilir): canlı yarışma için değil, pratik için kullan.")
+      : L("Open this link on another device (or send it to yourself) to edit this exact quiz there, then Save it in that browser. It contains the whole quiz, answers included.",
+          "Bu linki başka bir cihazda aç (ya da kendine gönder): bu quiz orada düzenlemeye hazır açılır, sonra o tarayıcıda Kaydet. Link, cevaplar dahil quizin tamamını içerir.")}),
+    f,
+    h("p", {class: "help", text: L(`${fmtInt(url.length)} characters`, `${fmtInt(url.length)} karakter`)}),
+    h("div", {class: "row"},
+      h("button", {class: "btn", type: "button", id: "linkcopy", text: L("Copy", "Kopyala"), onclick: copy}),
+      h("a", {class: "btn ghost", id: "linkopen", href: url, target: "_blank", rel: "noopener", text: demo ? L("Try it ↗", "Dene ↗") : L("Open ↗", "Aç ↗")}),
+      h("button", {class: "btn ghost", type: "button", text: L("Close", "Kapat"), onclick: () => m.close()})),
+    st));
+  copy();
+}
+async function demoLinkFor(file){   // the quiz must pass the server's checks: a demo plays exactly what a room would
+  HA.quizScore.validateQuiz(file);
+  return demoURL(await packQuiz(file));
+}
+async function copyDemoLink(out){
+  edErrors = validate(draft);
+  if (Object.keys(edErrors).length){ drawEditor(); const n = $("filestate"); if (n){ n.className = "err"; n.textContent = L("Fix the marked questions first: a demo needs a complete quiz.", "Önce işaretli soruları düzelt: deneme için quiz eksiksiz olmalı."); }
+    const first = document.querySelector(".qerr"); if (first) first.scrollIntoView({block: "center"}); return; }
+  edErrors = null;
+  try { showLink("demo", await demoLinkFor(toFile(draft)), cleanName(draft.title)); }
+  catch (e){ if (out){ out.className = "err"; out.textContent = linkErrText(e.code === "bad_quiz" || e.code === "bad_input" ? e : {code: "broken"}); } }
+}
+async function copyEditLink(){ showLink("edit", editURL(await packQuiz(toFile(draft))), cleanName(draft.title)); }
+
+/* ---------- the Open list ---------- */
+function openList(){
+  const ul = h("ul", {class: "slist", id: "savedlist"});
+  let m;
+  const draw = () => {
+    const list = savedList();
+    ul.replaceChildren(...(list.length ? list.map(x => {
+      const li = h("li", {"data-name": x.name});
+      const info = h("div", {class: "grow sinfo"}, h("b", {class: "sname", text: x.name}),
+        h("span", {class: "muted", text: L(`${x.quiz.questions.length} questions · saved ${fmtWhen(x.savedAt)}`, `${x.quiz.questions.length} soru · ${fmtWhen(x.savedAt)} kaydedildi`)
+          + (x.name === meta.name ? L(" · open now", " · şu an açık") : "")}));
+      const msg = h("p", {class: "err", role: "alert", hidden: true});
+      const buttons = h("div", {class: "row"},
+        h("button", {class: "btn small", type: "button", "data-s": "open", text: L("Open", "Aç"), onclick: () => openSaved(x, m)}),
+        h("button", {class: "btn ghost small", type: "button", "data-s": "demo", text: L("Demo link", "Deneme linki"), onclick: async () => {
+          try { const url = await demoLinkFor(x.quiz); m.close(); showLink("demo", url, x.name); }
+          catch (e){ msg.hidden = false; msg.textContent = linkErrText(e.code === "bad_quiz" || e.code === "bad_input" ? e : {code: "broken"}); } }}),
+        h("button", {class: "btn danger small", type: "button", "data-s": "del", text: L("Delete", "Sil"), onclick: () => {
+          buttons.replaceChildren(h("span", {class: "dlgmsg", text: L(`Delete “${x.name}” from this browser?`, `“${x.name}” bu tarayıcıdan silinsin mi?`)}),
+            h("button", {class: "btn danger small", type: "button", "data-s": "del-yes", text: L("Delete", "Sil"), onclick: () => {
+              writeSaved(savedList().filter(y => y.name !== x.name));
+              if (meta.name === x.name){ meta.name = null; store.set(K_META, meta); }
+              draw(); paintFile(); const ob = $("openlist"); if (ob) ob.textContent = openLabel(); }}),
+            h("button", {class: "btn ghost small", type: "button", "data-s": "del-no", text: L("Keep", "Tut"), onclick: draw}));
+          const y = buttons.querySelector("[data-s=del-no]"); if (y) y.focus(); }}));
+      li.append(info, buttons, msg);
+      return li;
+    }) : [h("li", {class: "muted", text: L("No saved quizzes yet. “Save” keeps the quiz in the editor here, in this browser.", "Henüz kayıtlı quiz yok. “Kaydet”, editördeki quizi burada, bu tarayıcıda saklar.")})]));
+  };
+  draw();
+  m = modal(L("Saved quizzes", "Kayıtlı quizler"), h("div", {class: "dlgbody"},
+    h("div", {class: "row"}, h("h2", {class: "grow", text: L("Saved quizzes", "Kayıtlı quizler")}),
+      h("button", {class: "btn ghost small", type: "button", text: L("Close", "Kapat"), onclick: () => m.close()})),
+    h("p", {class: "help", text: L("Kept in this browser only. To move a quiz to another device, use its edit link (or Export JSON).", "Yalnızca bu tarayıcıda saklanır. Bir quizi başka bir cihaza taşımak için düzenleme linkini (ya da JSON dışa aktarmayı) kullan.")}),
+    ul));
+  setTimeout(() => { const b = ul.querySelector("button"); if (b) b.focus(); }, 0);
+}
+async function openSaved(x, m){
+  m.close();
+  if (x.name === meta.name && !isDirty()) return;
+  if (unsaved() && !(await ask(L(`Open “${x.name}”? The quiz in the editor has unsaved changes; they will be lost.`, `“${x.name}” açılsın mı? Editördeki quizde kaydedilmemiş değişiklikler var; kaybolacaklar.`), L("Open", "Aç"), true))) return;
+  let d;
+  try { d = fromFile(x.quiz); } catch (e){ hostMsg = L("This saved quiz cannot be read.", "Bu kayıtlı quiz okunamıyor."); drawEditor(); return; }
+  setDraft(d, {name: x.name}); drawEditor(); window.scrollTo(0, 0);
+}
+
+/* ---------- an edit link (#q=…) opened: ask before replacing an unsaved draft, then offer to save ---------- */
+let linkOffer = false;
+async function takeEditLink(data){
+  history.replaceState(null, "", location.pathname + location.search);   // a reload must not ask again
+  let d;
+  try { d = fromFile(await unpackQuiz(data)); }
+  catch (e){ hostMsg = L("Could not open the edit link: ", "Düzenleme linki açılamadı: ") + linkErrText(e instanceof LinkError ? e : {code: "broken"}); return; }
+  if (unsaved()){
+    drawEditor();
+    const t = cleanName(d.title) || L("untitled", "başlıksız");
+    if (!(await ask(L(`This link holds the quiz “${t}” (${d.questions.length} questions). Replace the quiz in the editor? It has unsaved changes, which will be lost.`,
+      `Bu link “${t}” quizini (${d.questions.length} soru) içeriyor. Editördeki quiz bununla değiştirilsin mi? Editördekinde kaydedilmemiş değişiklikler var; kaybolacaklar.`), L("Replace", "Değiştir"), true))){
+      hostMsg = L("Kept your draft. The quiz from the link was not loaded.", "Taslağın korundu. Linkteki quiz yüklenmedi."); return;
+    }
+  }
+  setDraft(d, {}); linkOffer = true;
 }
 function tooOld(missing){
   const v = serverInfo && serverInfo.version ? serverInfo.version : "?";
@@ -885,10 +1177,15 @@ async function renderEditor(){
   stopLoop(); screenKey = "editor"; screenUpdate = null;
   if (!draft){
     draft = store.get(K_DRAFT);
-    if (!draft || !Array.isArray(draft.questions)){
-      try { draft = await loadSample(); saveDraft(); } catch (e){ draft = {title: "", questions: [blank("choice")]}; }
+    if (draft && Array.isArray(draft.questions)) loadMeta();
+    else {   // a new editor starts with the first shipped quiz (Calculating Love); an existing draft is never replaced here
+      let d = null;
+      for (const s of SHIPPED){ try { d = await loadShipped(s.id); break; } catch (e) {} }
+      if (d) setDraft(d, {shipped: true});
+      else { draft = {title: "", questions: [blank("choice")]}; meta = {name: null, shipped: false, base: canon(draft)}; }
     }
   }
+  if (pendingEdit != null){ const data = pendingEdit; pendingEdit = null; await takeEditLink(data); }
   drawEditor();
 }
 function drawEditor(){
@@ -896,6 +1193,10 @@ function drawEditor(){
   const errs = edErrors || {};
   const srv = h("p", {class: "help"});
   const msg = hostMsg ? h("p", {class: "msg", role: "status", text: hostMsg}) : null; hostMsg = null;
+  const offer = linkOffer ? h("div", {class: "msg row", id: "linkoffer", role: "status"},
+    h("span", {class: "grow", text: L(`Loaded “${cleanName(draft.title) || L("untitled", "başlıksız")}” from the edit link. Save it in this browser?`, `“${cleanName(draft.title) || "başlıksız"}” düzenleme linkinden yüklendi. Bu tarayıcıya kaydedilsin mi?`)}),
+    h("button", {class: "btn small", type: "button", id: "offersave", text: L("Save it", "Kaydet"), onclick: () => { linkOffer = false; const o = $("linkoffer"); if (o) o.remove(); doSave(false); }}),
+    h("button", {class: "btn ghost small", type: "button", text: L("Not now", "Şimdi değil"), onclick: () => { linkOffer = false; const o = $("linkoffer"); if (o) o.remove(); }})) : null;
   const fileIn = h("input", {type: "file", accept: ".json,application/json", hidden: true});
   fileIn.addEventListener("change", () => {
     const f = fileIn.files && fileIn.files[0]; if (!f) return;
@@ -904,7 +1205,7 @@ function drawEditor(){
       try {
         const d = fromFile(JSON.parse(String(rd.result)));
         if (draft.questions.some(q => q.text.trim()) && !confirm(L("Replace the current questions with the imported quiz?", "Mevcut sorular içe aktarılan quizle değiştirilsin mi?"))) return;
-        draft = d; edErrors = null; saveDraft(); drawEditor();
+        setDraft(d, {}); drawEditor();
       } catch (e){ alert(L("Could not import: ", "İçe aktarılamadı: ") + (e && e.message || e)); }
     };
     rd.readAsText(f);
@@ -912,6 +1213,15 @@ function drawEditor(){
   });
   const title = h("input", {class: "field", id: "qtitle", maxlength: 120, value: draft.title, placeholder: L("e.g. Calculating Love quiz", "ör. Calculating Love quizi")});
   title.addEventListener("input", () => { draft.title = title.value; saveDraft(); });
+  const fileBar = h("div", {class: "card filebar"},
+    h("div", {class: "row"},
+      h("button", {class: "btn small", type: "button", id: "save", title: L("Save (Ctrl+S)", "Kaydet (Ctrl+S)"), text: L("Save", "Kaydet"), onclick: () => doSave(false)}),
+      h("button", {class: "btn ghost small", type: "button", id: "saveas", text: L("Save as…", "Farklı kaydet…"), onclick: () => doSave(true)}),
+      h("button", {class: "btn ghost small", type: "button", id: "openlist", text: openLabel(), onclick: openList}),
+      h("span", {class: "grow"}),
+      h("button", {class: "btn ghost small", type: "button", id: "editlink", text: L("Copy edit link", "Düzenleme linkini kopyala"), onclick: () => copyEditLink()}),
+      h("button", {class: "btn ghost small", type: "button", id: "demolink", text: L("Copy demo link", "Deneme linkini kopyala"), onclick: () => copyDemoLink($("filestate"))})),
+    h("p", {class: "help", id: "filestate", "aria-live": "polite"}));
 
   const cards = draft.questions.map((q, i) => questionCard(q, i, errs[i]));
   const startBtn = h("button", {class: "btn", type: "button", id: "openroom", text: L("Open a room with this quiz", "Bu quizle oda aç")});
@@ -941,14 +1251,19 @@ function drawEditor(){
   $("app").replaceChildren(h("div", {class: "ed"},
     h("div", {class: "row"}, h("h1", {class: "grow", text: L("Quiz editor", "Quiz editörü")}),
       h("a", {class: "linkish", href: pageURL({}), onclick: () => sess.del(K_ROLE), text: L("Join as a player instead", "Oyuncu olarak katıl")})),
-    msg,
+    msg, offer, fileBar,
     h("p", {class: "muted", text: L("Questions are saved in this browser. Open a room to show a QR code; players join on their phones. No timers: you reveal each answer when you are ready.",
       "Sorular bu tarayıcıda saklanır. Oda açınca bir QR kod çıkar; oyuncular telefonlarından katılır. Süre yok: her cevabı hazır olduğunda sen gösterirsin.")}),
     srv,
     h("div", {class: "row"},
+      h("button", {class: "btn ghost small", type: "button", id: "loadcl", text: L("Load “Calculating Love”", "“Calculating Love”ı yükle"), onclick: async () => {
+        let d;
+        try { d = await loadShipped("calculating-love"); } catch (e){ hostMsg = L("Could not load the quiz: ", "Quiz yüklenemedi: ") + e.message; drawEditor(); return; }
+        if (unsaved() && !(await ask(L("Replace the quiz in the editor with “Calculating Love”? It has unsaved changes, which will be lost.", "Editördeki quiz “Calculating Love” ile değiştirilsin mi? Editördekinde kaydedilmemiş değişiklikler var; kaybolacaklar."), L("Replace", "Değiştir"), true))) return;
+        setDraft(d, {shipped: true}); drawEditor(); }}),
       h("button", {class: "btn ghost small", type: "button", id: "loadsample", text: L("Load the sample quiz", "Örnek quizi yükle"), onclick: async () => {
         if (draft.questions.some(q => q.text.trim()) && !confirm(L("Replace the current questions with the sample?", "Mevcut sorular örnekle değiştirilsin mi?"))) return;
-        try { draft = await loadSample(); edErrors = null; saveDraft(); drawEditor(); } catch (e){ alert(L("Could not load the sample: ", "Örnek yüklenemedi: ") + e.message); } }}),
+        try { setDraft(await loadSample(), {shipped: true}); drawEditor(); } catch (e){ alert(L("Could not load the sample: ", "Örnek yüklenemedi: ") + e.message); } }}),
       h("button", {class: "btn ghost small", type: "button", id: "import", text: L("Import JSON…", "JSON içe aktar…"), onclick: () => fileIn.click()}),
       h("button", {class: "btn ghost small", type: "button", id: "export", text: L("Export JSON", "JSON dışa aktar"), onclick: exportDraft}),
       h("button", {class: "btn ghost small", type: "button", text: L("Check server", "Sunucuyu kontrol et"), onclick: () => checkServer(srv)}),
@@ -957,6 +1272,7 @@ function drawEditor(){
     errs.all ? h("p", {class: "qerr", text: errs.all.join(" ")}) : null,
     cards, addBar,
     h("div", {class: "sticky row"}, startBtn, h("span", {class: "muted", text: L(`${draft.questions.length} questions`, `${draft.questions.length} soru`)}), startErr)));
+  paintFile();
   checkServer(srv);
 }
 function exportDraft(){
@@ -1047,9 +1363,204 @@ function questionCard(q, i, errs){
     errs ? h("p", {class: "qerr", text: errs.join(" ")}) : null);
 }
 
+/* ====================================================================== DEMO (#demo=…: one person, no server)
+ * The quiz comes from the link, is checked with the server's own rules (js/quiz-score.js, a port of quiz_server.py) and is
+ * scored by the same functions, so the points are the live quiz's points. No room, no polling, no fetch: nothing leaves the
+ * browser. Progress is kept for this tab (sessionStorage), so a reload continues where it was. */
+let DQ = null, demoErr = null, demo = null, demoKey = null;
+const QS = () => HA.quizScore;
+function hashKey(s){ let x = 2166136261; for (let i = 0; i < s.length; i++){ x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; } return s.length + "-" + x.toString(36); }
+async function demoBoot(data){
+  screenKey = null;
+  $("app").replaceChildren(h("p", {class: "muted", text: L("Opening the quiz…", "Quiz açılıyor…")}));
+  try { DQ = QS().validateQuiz(await unpackQuiz(data)); }
+  catch (e){ demoErr = e; DQ = null; return renderDemo(); }
+  demoKey = hashKey(data);
+  const s = sess.get(K_DEMO);
+  demo = {phase: "title", i: 0, answers: []};
+  if (s && s.key === demoKey && Array.isArray(s.answers) && ["title", "q", "r", "final"].includes(s.phase) && Number.isInteger(s.i) && s.i >= 0 && s.i < DQ.questions.length){
+    try { s.answers.forEach((a, i) => { if (a != null) QS().cleanAnswer(DQ.questions[i], a); }); demo = {phase: s.phase, i: s.i, answers: s.answers.slice(0, DQ.questions.length)}; }
+    catch (e) {}
+  }
+  renderDemo();
+}
+function demoSave(){ sess.set(K_DEMO, {key: demoKey, phase: demo.phase, i: demo.i, answers: demo.answers}); }
+function demoGo(phase, i){
+  demo.phase = phase; if (i != null) demo.i = i;
+  demoSave(); renderDemo();
+  try { window.scrollTo(0, 0); } catch (e) {}
+}
+function renderDemo(){
+  if (!DQ) return show("d-broken", demoBroken);
+  if (demo.phase === "q") return show("d-q" + demo.i, demoQuestion);
+  if (demo.phase === "r") return show("d-r" + demo.i, demoResult);
+  if (demo.phase === "final") return show("d-final", demoFinal);
+  return show("d-title", demoTitle);
+}
+const dScored = () => DQ.questions.filter(q => QS().scored(q)).length;
+function demoPoints(i){ const a = demo.answers[i]; return a == null ? null : QS().score(DQ.questions[i], a)[0]; }
+const demoTotal = () => DQ.questions.reduce((t, q, i) => t + (demoPoints(i) || 0), 0);
+function demoTags(q){
+  const t = [];
+  if (!QS().scored(q)) t.push(h("span", {class: "tag", text: L("Poll · no points", "Anket · puansız")}));
+  if (q.multi) t.push(h("span", {class: "tag", text: L("Several answers", "Birden fazla cevap")}));
+  return t.length ? h("p", {class: "tags"}, t) : null;
+}
+const demoMeta = i => h("p", {class: "qmeta", text: L(`Question ${i + 1} of ${DQ.questions.length}`, `Soru ${i + 1} / ${DQ.questions.length}`)});
+const demoFoot = () => h("p", {class: "help demo-foot", text: L("Practice mode: runs only in this browser, nothing is sent anywhere.", "Deneme modu: yalnızca bu tarayıcıda çalışır, hiçbir şey bir yere gönderilmez.")});
+
+function demoBroken(){
+  return {el: h("div", {class: "ply demo"},
+    h("div", {class: "card feedback no", id: "demo-error"},
+      h("p", {class: "verdict", text: L("This quiz link doesn't work", "Bu quiz linki çalışmıyor")}),
+      h("p", {class: "line", text: linkErrText(demoErr)}),
+      h("p", {class: "muted", text: L("Ask the person who shared it for the link again.", "Linki paylaşan kişiden linki tekrar iste.")})),
+    h("a", {class: "linkish", href: pageURL({}), text: L("Go to the quiz page", "Quiz sayfasına git")}))};
+}
+function demoTitle(){
+  const n = DQ.questions.length, sc = dScored(), polls = n - sc;
+  const start = h("button", {class: "btn", type: "button", id: "dstart", text: L("Start", "Başla"), onclick: () => { demo.answers = []; demoGo("q", 0); }});
+  return {el: h("div", {class: "ply demo"},
+    h("p", {class: "qmeta", text: L("Practice quiz", "Deneme quizi")}),
+    h("h1", {id: "dtitle", text: DQ.title || L("Quiz", "Quiz")}),
+    h("div", {class: "card", style: "display:flex;flex-direction:column;gap:12px"},
+      h("p", {class: "ranknote", text: L(`${n} questions · up to ${fmtInt(1000 * sc)} points`, `${n} soru · en fazla ${fmtInt(1000 * sc)} puan`)}),
+      polls ? h("p", {class: "muted", text: L(`${polls === 1 ? "One question is a poll" : polls + " questions are polls"}: no points, just your answer.`, `${polls} soru anket: puan yok, sadece cevabın.`)}) : null,
+      h("p", {class: "muted", text: L("Play alone, at your own pace: answer, check, see your points. No account, no timer.", "Kendi başına, kendi hızında oyna: cevapla, kontrol et, puanını gör. Hesap yok, süre yok.")}),
+      start),
+    demoFoot()),
+  focus: start};
+}
+function demoQuestion(){
+  const i = demo.i, q = DQ.questions[i], poll = !QS().scored(q);
+  const status = h("p", {class: "status", role: "status"});
+  const bad = m => { status.textContent = m; status.className = "status err"; };
+  const checkText = poll ? L("Answer", "Cevapla") : L("Check", "Kontrol et");
+  const check = v => {
+    let a;
+    try { a = QS().cleanAnswer(q, v); } catch (e){ return bad(L("That answer can't be used: ", "Bu cevap kullanılamıyor: ") + e.message); }
+    demo.answers[i] = a; demoGo("r");
+  };
+  let input, focus = null;
+  if (q.type === "choice"){
+    const sel = new Set();
+    const paint = () => btns.forEach((b, j) => b.setAttribute("aria-pressed", sel.has(j) ? "true" : "false"));
+    const btns = q.options.map((o, j) => h("button", {class: "choice" + (q.multi ? " multi" : ""), type: "button", "aria-pressed": "false",
+      onclick: () => { if (q.multi){ if (sel.has(j)) sel.delete(j); else sel.add(j); } else { sel.clear(); sel.add(j); } paint(); status.textContent = ""; }},
+      h("span", {class: "opt-letter c" + j, text: LETTERS[j]}), h("span", {text: o})));
+    const go = h("button", {class: "btn", type: "button", id: "dcheck", text: checkText, onclick: () => {
+      if (!sel.size) return bad(q.multi ? L("Tick at least one option.", "En az bir seçenek işaretle.") : L("Pick an option first.", "Önce bir seçenek seç."));
+      check(q.multi ? [...sel].sort((a, b) => a - b) : [...sel][0]); }});
+    input = h("div", {class: "choices", role: "group", "aria-label": q.multi ? L("Options (tick all that apply)", "Seçenekler (uyanların hepsini işaretle)") : L("Options", "Seçenekler")},
+      q.multi ? h("p", {class: "help", text: poll ? L("Tick every option that applies, then Answer.", "Uyan her seçeneği işaretle, sonra Cevapla.") : L("Tick every option you think is right, then Check.", "Doğru olduğunu düşündüğün her seçeneği işaretle, sonra Kontrol et.")}) : null,
+      btns, go);
+  } else if (q.type === "text"){
+    const f = h("input", {class: "field", type: "text", maxlength: 80, autocomplete: "off", enterkeyhint: "done", "aria-label": L("Your answer", "Cevabın")});
+    const form = h("form", {class: "answer-row", novalidate: true}, f, h("button", {class: "btn", type: "submit", id: "dcheck", text: checkText}));
+    form.addEventListener("submit", ev => { ev.preventDefault(); if (!f.value.trim()) return bad(L("Type an answer first.", "Önce bir cevap yaz.")); check(f.value); });
+    input = form; focus = f;
+  } else if (q.type === "number"){
+    const f = h("input", {class: "field num", type: "text", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done", "aria-label": L("Your answer (a number)", "Cevabın (bir sayı)"), placeholder: L("a number", "bir sayı")});
+    const form = h("form", {class: "answer-row", novalidate: true}, f, q.unit ? h("span", {class: "unit", text: q.unit}) : null, h("button", {class: "btn", type: "submit", id: "dcheck", text: checkText}));
+    form.addEventListener("submit", ev => { ev.preventDefault(); const v = parseNum(f.value);
+      if (v == null) return bad(L("That is not a number (use , or . for decimals).", "Bu bir sayı değil (ondalık için , ya da . kullan).")); check(v); });
+    input = form; focus = f;
+  } else {
+    const big = h("div", {class: "big", "aria-hidden": "true"});
+    const sl = h("input", {class: "slider", type: "range", min: 0, max: 100, step: 1, value: 50, "aria-label": L("Your answer in percent", "Yüzde olarak cevabın")});
+    const box = h("input", {class: "field num", type: "text", inputmode: "decimal", autocomplete: "off", value: "50", "aria-label": L("Percent", "Yüzde"), style: "max-width:7em;text-align:center"});
+    const paint = v => { big.textContent = fmtPct(v); sl.style.setProperty("--fill", Math.max(0, Math.min(100, v)) + "%"); };
+    sl.addEventListener("input", () => { box.value = sl.value; paint(+sl.value); });
+    box.addEventListener("input", () => { const v = parseNum(box.value); if (v != null && v >= 0 && v <= 100){ sl.value = Math.round(v); paint(v); } });
+    paint(50);
+    const form = h("form", {class: "pct", novalidate: true}, big, sl,
+      h("div", {class: "answer-row"}, box, h("span", {class: "unit", text: "%"}), h("button", {class: "btn grow", type: "submit", id: "dcheck", text: checkText})));
+    form.addEventListener("submit", ev => { ev.preventDefault(); const v = parseNum(box.value);
+      if (v == null || v < 0 || v > 100) return bad(L("Pick a number from 0 to 100.", "0 ile 100 arasında bir sayı seç.")); check(v); });
+    input = form;
+  }
+  return {el: h("div", {class: "ply demo"},
+    demoMeta(i), demoTags(q),
+    h("p", {class: "qtext", text: q.text}),
+    input, status,
+    h("p", {class: "help", text: L(`Score so far: ${fmtInt(demoTotal())}`, `Şu ana kadarki puan: ${fmtInt(demoTotal())}`)})),
+  focus};
+}
+function demoResult(){
+  const i = demo.i, q = DQ.questions[i], a = demo.answers[i], S = QS();
+  if (a == null){ demo.phase = "q"; return demoQuestion(); }
+  const poll = !S.scored(q), [pts, correct] = S.score(q, a), good = S.correctDisplay(q);
+  let cls = "", verdict, lines = [], picks = null;
+  if (poll){ verdict = L("Answer recorded", "Cevabın kaydedildi"); lines.push(L("A poll: no points, there is no correct answer.", "Anket: puan yok, doğru cevabı yok.")); }
+  else if (q.type === "choice" && q.multi){ cls = pts > 0 ? "ok" : "no"; verdict = correct ? L("All correct!", "Hepsi doğru!") : pts > 0 ? L("Partly right", "Kısmen doğru") : L("Not this time", "Bu sefer olmadı"); }
+  else if (q.type === "choice" || q.type === "text"){ cls = correct ? "ok" : "no"; verdict = correct ? L("Correct!", "Doğru!") : L("Not this time", "Bu sefer olmadı"); }
+  else {
+    const diff = Math.abs(a - q.answer);
+    if (diff === 0){ cls = "ok"; verdict = L("Exact!", "Tam isabet!"); }
+    else { cls = pts > 0 ? "ok" : "no";
+      verdict = q.type === "percent" ? L(`Off by ${fmtNum(diff)} percentage points`, `${fmtNum(diff)} yüzde puan uzaktın`)
+        : L(`Off by ${fmtNum(diff)}${q.unit ? " " + q.unit : ""}`, `${fmtNum(diff)}${q.unit ? " " + q.unit : ""} uzaktın`); }
+  }
+  if (q.type === "choice" && q.multi){
+    const ok = new Set(poll ? [] : good), mine = new Set(a);
+    picks = h("ul", {class: "picks"}, q.options.map((o, j) => {
+      if (!mine.has(j) && !ok.has(j)) return null;
+      const mark = poll ? "•" : mine.has(j) ? (ok.has(j) ? "✓" : "✗") : "○";
+      const note = poll ? L("your pick", "seçimin") : mine.has(j) ? (ok.has(j) ? L("right", "doğru") : L("wrong", "yanlış")) : L("missed", "atladın");
+      return h("li", {class: poll ? "" : mine.has(j) ? (ok.has(j) ? "ok" : "no") : "miss"},
+        h("b", {text: mark}), h("span", {class: "opt-letter c" + j, text: LETTERS[j]}), h("span", {class: "grow", text: o}), h("small", {text: note}));
+    }));
+  } else {
+    lines.push(h("span", null, L("Your answer: ", "Cevabın: "), h("b", {text: answerText(q, a)})));
+    if (!poll) lines.push(h("span", null, L("Correct answer: ", "Doğru cevap: "), h("b", {text: answerText(q, good)})));
+    if (!poll && (q.type === "number" || q.type === "percent")){
+      let [lo, hi] = S.band(q); const f = v => answerText(q, v);
+      if (q.type === "percent"){ lo = Math.max(0, lo); hi = Math.min(100, hi); }   // a percentage answer is 0 to 100 anyway
+      lines.push(L(`Points for answers from ${f(lo)} to ${f(hi)}: ${fmtInt(1000)} at the answer, less the further away.`, `${f(lo)} ile ${f(hi)} arasındaki cevaplar puan alır: cevapta ${fmtInt(1000)}, uzaklaştıkça azalır.`));
+    }
+  }
+  const last = i + 1 >= DQ.questions.length;
+  const next = h("button", {class: "btn", type: "button", id: "dnext", text: last ? L("See your score", "Puanını gör") : L("Next question", "Sonraki soru"),
+    onclick: () => (last ? demoGo("final") : demoGo("q", i + 1))});
+  return {el: h("div", {class: "ply demo"},
+    demoMeta(i), demoTags(q),
+    h("p", {class: "qtext small", text: q.text}),
+    h("div", {class: "card feedback " + cls, id: "dresult"},
+      h("p", {class: "verdict", text: verdict}),
+      poll ? null : h("p", {class: "pts", id: "dpts", text: "+" + fmtInt(pts)}),
+      poll ? null : h("p", {class: "muted", style: "margin-top:-6px", text: L("points", "puan")}),
+      picks,
+      lines.map(x => h("p", {class: "line"}, x)),
+      q.note ? h("p", {class: "note", text: q.note}) : null),
+    h("p", {class: "line", style: "text-align:center", text: L(`Total: ${fmtInt(demoTotal())} of ${fmtInt(1000 * dScored())} points`, `Toplam: ${fmtInt(demoTotal())} / ${fmtInt(1000 * dScored())} puan`)}),
+    next),
+  focus: next};
+}
+function demoFinal(){
+  const total = demoTotal(), max = 1000 * dScored();
+  const again = h("button", {class: "btn", type: "button", id: "dagain", text: L("Play again", "Tekrar oyna"), onclick: () => { demo.answers = []; demoGo("q", 0); }});
+  return {el: h("div", {class: "ply demo"},
+    h("h1", {text: L("Your score", "Puanın")}),
+    h("div", {class: "card feedback ok"},
+      h("p", {class: "pts", id: "dtotal", text: fmtInt(total)}),
+      h("p", {class: "muted", style: "margin-top:-6px", text: L(`of ${fmtInt(max)} points`, `/ ${fmtInt(max)} puan`)}),
+      DQ.title ? h("p", {class: "line", text: DQ.title}) : null),
+    h("ol", {class: "dlist card", id: "dbreak"}, DQ.questions.map((q, i) => {
+      const p = demoPoints(i), poll = !QS().scored(q), a = demo.answers[i];
+      return h("li", null, h("b", {class: "num", text: (i + 1) + "."}),
+        h("span", {class: "dq"}, h("span", {class: "dqt", text: q.text}), h("small", {class: "muted", text: L("Your answer: ", "Cevabın: ") + (a == null ? "–" : answerText(q, a))})),
+        h("span", {class: "t", text: poll ? L("poll", "anket") : fmtInt(p || 0)}));
+    })),
+    again,
+    h("button", {class: "linkish", type: "button", text: L("Back to the start", "Başa dön"), onclick: () => { demo.answers = []; demoGo("title", 0); }}),
+    demoFoot()),
+  focus: again};
+}
+
 /* ====================================================================== boot */
 function render(){
-  if (role === "host"){ if (H && hst) renderHost(); }
+  if (role === "demo"){ if (DQ || demoErr) renderDemo(); }
+  else if (role === "host"){ if (H && hst) renderHost(); }
   else if (P && pst) renderPlayer();
 }
 function setupChrome(){
@@ -1062,17 +1573,27 @@ function setupChrome(){
     document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
     try { localStorage.setItem("hinge-theme", document.documentElement.dataset.theme); } catch (e) {}
   });
-  const brand = () => { const b = $("brand"); if (b) b.firstChild.textContent = role === "host" ? L("Quiz · host ", "Quiz · yönetici ") : "Quiz "; };
+  const brand = () => { const b = $("brand"); if (b) b.firstChild.textContent = role === "host" ? L("Quiz · host ", "Quiz · yönetici ") : role === "demo" ? L("Quiz · practice ", "Quiz · deneme ") : "Quiz "; };
   if (HA.applyStatic) HA.applyStatic();
   paintTheme(); brand();
   if (HA.onLang) HA.onLang(() => { paintTheme(); brand(); document.title = "Quiz · Calculating Love";
     if (screenKey === "editor") drawEditor(); else if (screenKey === "join") renderJoin($("jcode") ? $("jcode").value : null); else if (screenKey === "kicked") renderKicked(); else rerender(); });
 }
 function boot(){
-  setupApi(); pickRole(); setupChrome();
-  if (role === "host") hostBoot(); else playerBoot();
+  const link = hashArg();
+  setupApi(); pickRole(link); setupChrome();
+  // Ctrl/Cmd+S in the editor: save the quiz (Shift: save as), not the browser's "save page"
+  document.addEventListener("keydown", ev => {
+    if (screenKey !== "editor" || !(ev.ctrlKey || ev.metaKey) || ev.altKey || (ev.key !== "s" && ev.key !== "S")) return;
+    ev.preventDefault();
+    doSave(ev.shiftKey);
+  });
+  // another quiz link pasted into this tab's address bar: start over with it
+  window.addEventListener("hashchange", () => { if (hashArg()) location.reload(); });
+  if (role === "demo") demoBoot(link.data);
+  else if (role === "host") hostBoot(); else playerBoot();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 
-HA.quiz = {get api(){ return API; }, parseNum, joinLink: r => joinLink(r)};   // for tests and the console
+HA.quiz = {get api(){ return API; }, parseNum, joinLink: r => joinLink(r), packQuiz, unpackQuiz, demoURL, editURL};   // for tests and the console
 })();
