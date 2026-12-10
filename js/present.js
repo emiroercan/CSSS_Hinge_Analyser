@@ -12,7 +12,7 @@ const S = HA.site;
 // {page: "<id>"} shows that page from PAGES in js/site-nav.js (label: the menu's, unless en/tr are given here);
 // {tab: "<id>"} is an analyser tab (profiles|chats|likes|styles|stats|deep).
 const STOPS = [
-  {page: "game",    en: "Game: what are we?", tr: "Oyun: Biz şimdi neyiz?"},
+  {page: "game",    en: "Game Theory",       tr: "Game Theory"},
   {page: "secretary", en: "The 37% rule",     tr: "%37 kuralı"},
   {tab: "stats",   en: "Stats · Swipeflow", tr: "İstatistik · Swipeflow"},
   {tab: "styles",  en: "Like styles",       tr: "Like tarzları"},
