@@ -1124,13 +1124,22 @@ const linked = () => !!(meta && meta.sid && meta.sapi === API);
 const sDirty = () => linked() && !!draft && meta.sbase !== dataOf(draft);
 const shareName = () => cleanName(draft.title) || meta.sname || L("Untitled quiz", "Başlıksız quiz");
 const libOk = () => !!(serverInfo && (serverInfo.features || []).includes("library"));
+// the last answers are kept, so the library draws at once on the next visit (and is updated a moment later)
+const K_SINFO = "quiz-server-info", K_LIBC = "quiz-lib-cache";
+let healthState = "unknown";   // "unknown" (not asked yet in this page view) | "ok" | "down"
+(function(){ const c = store.get(K_SINFO); if (c && c.api === API && c.info && typeof c.info === "object") serverInfo = c.info; })();
 function libWhy(){   // why there are no team quizzes, or null
   if (libOk()) return null;
+  if (healthState === "unknown") return null;   // still asking
   if (!serverInfo) return L(`Can't reach the quiz server (${apiLabel()}). Quizzes are kept in this browser until it is back.`, `Quiz sunucusuna ulaşılamıyor (${apiLabel()}). Sunucu geri gelene kadar quizler bu tarayıcıda saklanır.`);
   return L(`The quiz server is older than this page (version ${serverInfo.version || "?"}) and cannot keep team quizzes. Update it to 1.3 (server/README.md, "Updating the server"). Until then quizzes are kept in this browser.`,
     `Quiz sunucusu bu sayfadan eski (sürüm ${serverInfo.version || "?"}) ve ekip quizlerini saklayamıyor. 1.3'e güncelle (server/README.md, "Updating the server"). O zamana kadar quizler bu tarayıcıda saklanır.`);
 }
-async function refreshHealth(){ try { serverInfo = await call("health", undefined, 5000); } catch (e){ serverInfo = null; } return serverInfo; }
+async function refreshHealth(){
+  try { serverInfo = await call("health", undefined, 5000); healthState = "ok"; store.set(K_SINFO, {api: API, info: serverInfo}); }
+  catch (e){ serverInfo = null; healthState = "down"; }
+  return serverInfo;
+}
 function cleanData(x){   // a draft from the server or this browser's list, made safe for the editor (whoever wrote it)
   const o = x && typeof x === "object" ? x : {};
   const qs = (Array.isArray(o.questions) ? o.questions : []).slice(0, 100).map(q => {
@@ -1285,7 +1294,6 @@ async function renderEditor(){   // called when the host has no room (start, a r
       }
     }
   }
-  if (!serverInfo){ $("app").replaceChildren(h("div", {class: "lib"}, h("p", {class: "muted", text: L("Loading…", "Yükleniyor…")}))); await refreshHealth(); }
   if (pendingEdit != null){ const data = pendingEdit; pendingEdit = null; if (await takeEditLink(data)) return go("local", true); }
   return route();
 }
@@ -1385,12 +1393,16 @@ function fileInput(onfile){
 }
 
 /* ====================================================================== the library */
-let libState = {items: null, err: null, at: 0}, libSearch = "", libTimer = 0;
-async function loadLibrary(){
-  if (!libOk()) await refreshHealth();
-  if (!libOk()){ libState = {items: null, err: null, at: 0}; return; }
-  try { const r = await call("lib-list", {}, 8000); libState = {items: r.quizzes || [], err: null, at: Date.now()}; }
-  catch (e){ libState = {items: libState.items, err: e, at: libState.at}; }
+let libState = {items: null, err: null, at: 0, fresh: false}, libSearch = "", libTimer = 0;
+(function(){ const c = store.get(K_LIBC); if (c && c.api === API && Array.isArray(c.items)) libState = {items: c.items, err: null, at: c.at || 0, fresh: false}; })();
+async function loadLibrary(){   // the server check and the list, at the same time
+  // (the list is asked at the same time only from a server known to keep team quizzes: an older one answers 404)
+  const both = libOk();
+  const [, r] = await Promise.all([refreshHealth(), both ? call("lib-list", {}, 8000).catch(e => e) : null]);
+  if (!both && libOk()) return loadLibrary();
+  if (!libOk()){ libState = {items: null, err: null, at: 0, fresh: true}; return; }
+  if (r instanceof Error) libState = {items: libState.items, err: r, at: libState.at, fresh: true};
+  else { libState = {items: r.quizzes || [], err: null, at: Date.now(), fresh: true}; store.set(K_LIBC, {api: API, items: libState.items, at: libState.at}); }
 }
 async function refreshLibrary(){ await loadLibrary(); if (screenKey === "editor" && view === "library") drawLibraryBody(); }
 async function showLibrary(){
@@ -1434,8 +1446,9 @@ function drawLibraryBody(){
   const st = $("libstate");
   const why = libWhy();
   if (st){
-    st.className = "schip " + (why ? "err" : libState.err ? "stale" : libState.items ? "" : "busy");
+    st.className = "schip " + (why ? "err" : libState.err ? "stale" : libState.items && libState.fresh ? "" : "busy");
     st.textContent = why ? L("No team server", "Ekip sunucusu yok") : libState.err ? L("Offline · showing the last list", "Çevrimdışı · son liste gösteriliyor")
+      : libState.items && !libState.fresh ? L("Updating…", "Güncelleniyor…")
       : libState.items ? L(`Quiz server · updated ${new Date(libState.at).toLocaleTimeString(isTR() ? "tr-TR" : "en-GB", {hour: "2-digit", minute: "2-digit"})}`, `Quiz sunucusu · ${new Date(libState.at).toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"})} güncellendi`)
       : L("Loading…", "Yükleniyor…");
   }
@@ -1447,7 +1460,8 @@ function drawLibraryBody(){
   let teamBody;
   if (why) teamBody = h("div", {class: "empty"}, h("b", {text: L("Team quizzes are not available", "Ekip quizleri kullanılamıyor")}), h("p", {text: why}),
     btn("plain small", L("Try again", "Tekrar dene"), async () => { await refreshHealth(); refreshLibrary(); drawLibrary(); }, {icon: "refresh"}));
-  else if (!libState.items) teamBody = h("div", {class: "empty"}, h("p", {class: "muted", text: libState.err ? errText(libState.err) : L("Loading the team's quizzes…", "Ekibin quizleri yükleniyor…")}));
+  else if (!libState.items) teamBody = libState.err ? h("div", {class: "empty"}, h("p", {class: "muted", text: errText(libState.err)}))
+    : h("div", {class: "skel", "aria-label": L("Loading the team's quizzes…", "Ekibin quizleri yükleniyor…")}, h("i"), h("i"), h("i"));
   else if (!libState.items.length) teamBody = h("div", {class: "empty"},
     h("b", {text: L("No team quizzes yet", "Henüz ekip quizi yok")}),
     h("p", {text: L("Create the first one: everyone who opens this page will see it and can edit it.", "İlkini oluştur: bu sayfayı açan herkes onu görür ve düzenleyebilir.")}),
@@ -1913,6 +1927,7 @@ async function takeEditLink(data){
   catch (e){ notice = {kind: "err", text: L("Could not open the edit link: ", "Düzenleme linki açılamadı: ") + linkErrText(e instanceof LinkError ? e : {code: "broken"})}; return false; }
   if (!(await leaveDraft())) return false;
   setDraft(d, {}); saveLocalCopy();
+  if (!libOk()) await refreshHealth();
   notice = {kind: "info", text: L("Opened from an edit link and kept in this browser.", "Düzenleme linkinden açıldı ve bu tarayıcıda saklandı."), action: libOk() ? {label: L("Save to team", "Ekibe kaydet"), run: toTeam} : null};
   return true;
 }

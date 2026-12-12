@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Biz şimdi neyiz? · Calculating Love</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;500;600&family=Pixelify+Sans:wght@700&display=swap" rel="stylesheet">
+<link rel="preload" href="assets/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/inter-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/source-serif-4-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css">
+<script src="js/early.js"></script>
 <style>
 /* Plan: a slide, not a page. Palette and type follow the Hinge Archive app and the Calculating Love title card. The matrix is the hero; words are labels only. */
 :root{--paper:#f4f3f0;--card:#fcfcfb;--ink:#0b0b0b;--muted:#52514e;--line:#d6d5cf;--p1:#256abf;--p2:#cf447a;--eq:#c98500;--eq-ink:#6b4700;--eq-bg:#fbeec6;
@@ -26,6 +28,11 @@ button,input{font:inherit;color:inherit}
 </style>
 </head>
 <body>
+<!-- site menu (js/site-nav.js, css/site.css): written here so it is on screen from the first paint -->
+<button id="site-burger" type="button" aria-controls="site-drawer" aria-expanded="false" aria-label="Pages" title="Pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<nav id="site-drawer" aria-label="Pages"><div class="hd"><b>Calculating Love</b><button type="button" class="x" aria-label="Close menu">✕</button></div>
+<ul><li><a href="index.html" data-page="analyser">Hinge Analyser</a></li><li><a href="game.html" data-page="game" aria-current="page">Game Theory</a></li><li><a href="secretary.html" data-page="secretary"><span class="l-en">The 37% rule</span><span class="l-tr">%37 kuralı</span></a></li><li><a href="quiz.html" data-page="quiz">Quiz</a></li></ul></nav>
+<div id="site-catch" hidden></div>
 <div class="wrap">
 
 <style>

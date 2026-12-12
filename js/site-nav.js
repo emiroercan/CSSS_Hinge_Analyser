@@ -10,8 +10,12 @@
 //
 // It also loads js/live-react.js (live emoji reactions) on top-level pages.
 //
-// Adding a page: make the .html file, put <script src="js/site-nav.js"></script> before its </body>
-// (adjust the path if the page is in a subfolder), and add one line to PAGES below.
+// The menu's markup (burger, sidebar, tap layer) is written in every page at the top of <body>, its CSS is css/site.css
+// and js/early.js sets the html classes in <head>, so the first paint already has the sidebar in place and nothing moves
+// when this script runs at the end of the page: it only wires the menu up (and the analyser's overlay).
+// Adding a page: make the .html file; in <head> link css/site.css and js/early.js; copy the menu markup from another
+// page to the top of <body> (with aria-current on its own link); put <script src="js/site-nav.js"></script> before
+// </body>; add one line to PAGES below and to the menu markup of the other pages.
 (function () {
 const HA = window.HA = window.HA || {};
 
@@ -35,7 +39,7 @@ const ROOT = new URL("../", me ? me.src : location.href);           // this file
 const url = p => new URL(p.file, ROOT).href;
 const rel = (() => { let r = decodeURIComponent(location.pathname).slice(decodeURIComponent(ROOT.pathname).length); return r || "index.html"; })();
 const here = PAGES.find(p => p.file === rel) || null;
-const isHost = !!(here && here.id === HOST && document.getElementById("tabs"));
+const isHost = document.documentElement.hasAttribute("data-site-host") || !!(here && here.id === HOST && document.getElementById("tabs"));
 let embedded = false;
 try { embedded = !!(window.frameElement && window.frameElement.id === "site-frame"); } catch (e) {}
 const html = document.documentElement;
@@ -52,60 +56,7 @@ function lang(){
 const T = (en, tr) => (lang() === "tr" ? tr : en);
 const label = p => T(p.en, p.tr);
 
-/* ---------- styles: the analyser's CSS variables, with fallbacks for other pages ---------- */
-// html classes: site-wide = wide screen (sidebar mode); site-menu = the menu is showing; site-docked = both (the page
-// makes room); site-overlay = the analyser shows another page; sitenav-page = a page other than the analyser;
-// sitenav-flush = a page in the overlay while the sidebar is docked (no room needed for the floating burger).
-const CSS = `
-:root{--sitenav-w:${SIDE}px}
-html.sitenav-page body{padding-left:56px}
-@media (max-width:720px){html.sitenav-page body{padding-left:0;padding-top:52px}}
-html.sitenav-page.sitenav-flush body{padding-left:0;padding-top:0}
-html.site-docked body{padding-left:var(--sitenav-w)}
-#site-burger{flex:none;width:36px;height:36px;margin:0 -8px 0 -6px;display:grid;place-items:center;border:1px solid transparent;border-radius:10px;
-  background:none;color:var(--ink,#0b0b0b);cursor:pointer;padding:0}
-#site-burger:hover{background:var(--surface-2,rgba(127,127,127,.12))}
-/* analyser header: the date range sits under the name (desktop; phones hide it), whether the burger is in the header or in the sidebar */
-@media (min-width:721px){#site-burger~.brand,html.site-docked .topin>.brand{line-height:1.1}
-  #site-burger~.brand small,html.site-docked .topin>.brand small{display:block;margin:3px 0 0}
-  #site-burger~.brand small:empty,html.site-docked .topin>.brand small:empty{display:none}}
-/* beside the docked sidebar the analyser's header keeps to one row at 1280 px: a little less space between its three groups */
-html.site-docked header.top>.topin{column-gap:12px}
-#site-burger svg{width:20px;height:20px;stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none}
-html:not(.site-docked) #site-burger.float,html.site-overlay:not(.site-docked) #site-burger{position:fixed;z-index:95;top:calc(10px + env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));margin:0;
-  background:var(--surface,var(--card,#fcfcfb));border-color:var(--line,#e2e1dc);box-shadow:0 2px 8px rgba(0,0,0,.08)}
-#site-burger:focus-visible,#site-drawer a:focus-visible,#site-drawer .x:focus-visible{outline:2px solid var(--ink,#0b0b0b);outline-offset:2px}
-#site-frame{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:90;background:var(--bg,#f4f3f0)}
-html.site-docked #site-frame{left:var(--sitenav-w);width:calc(100% - var(--sitenav-w))}
-#site-drawer{position:fixed;z-index:98;top:0;bottom:0;left:0;width:280px;max-width:calc(100vw - 80px);overflow:auto;
-  background:var(--surface,var(--card,#fcfcfb));color:var(--ink,#0b0b0b);border-right:1px solid var(--line,#e2e1dc);box-shadow:4px 0 12px -8px rgba(0,0,0,.2);
-  padding:calc(12px + env(safe-area-inset-top)) 12px 20px max(12px,env(safe-area-inset-left));font:15px/1.4 var(--sans,var(--body,Inter,system-ui,sans-serif));
-  transform:translateX(-102%);visibility:hidden;transition:transform .2s ease,visibility 0s .2s}
-html.site-menu #site-drawer{transform:none;visibility:visible;transition:transform .2s ease}
-/* drawer: an invisible layer (no colour, no dimming) takes the tap that closes it, so that tap does not also press
-   whatever is under it (a tab, the emoji button) */
-#site-catch{position:fixed;inset:0;z-index:97;background:none;-webkit-tap-highlight-color:transparent}
-#site-catch[hidden]{display:none}
-/* docked: part of the page, under modal layers (the analyser's full-screen card), no shadow, no animation */
-html.site-wide #site-drawer{z-index:70;width:var(--sitenav-w);max-width:none;box-shadow:none;transition:none;padding:calc(10px + env(safe-area-inset-top)) 10px 20px max(10px,env(safe-area-inset-left))}
-html.site-wide #site-drawer .x{display:none}
-#site-drawer .hd{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:2px 4px 10px 8px;border-bottom:1px solid var(--line,#e2e1dc);margin-bottom:8px}
-#site-drawer .hd b{font:600 18px var(--serif,var(--display,Georgia,serif));white-space:nowrap}
-#site-drawer .hd #site-burger{margin:0 0 0 -4px}
-html.site-docked #site-drawer .hd{justify-content:flex-start;padding:0 0 8px;border-bottom:0;min-height:47px}
-#site-drawer .x{border:0;background:none;color:var(--ink-3,#8a8984);font-size:18px;width:36px;height:36px;border-radius:8px;cursor:pointer}
-#site-drawer ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
-#site-drawer a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:10px;color:var(--ink-2,var(--muted,#52514e));text-decoration:none;font-weight:500}
-#site-drawer a:hover{background:var(--surface-2,rgba(127,127,127,.12));color:var(--ink,#0b0b0b)}
-#site-drawer a[aria-current="page"]{background:var(--accent,var(--ink,#111));color:var(--surface,var(--card,#fff))}
-/* live reactions' desktop mute toggle (js/live-react.js) sits at the bottom left: keep it beside the sidebar */
-html.site-docked #lr-mute{left:calc(var(--sitenav-w) + 10px)}
-/* analyser start page: the QR picture (js/core/qr.js) is drawn 148 px wide with no viewBox, so index.html's 132 px box
-   cut off its right and bottom edges (finder patterns included) and phones could not read it. Show it at its own size
-   (4 px per module, crisp). Set here, not in index.html, so the offline single file stays as it is. */
-#qrbox .q{flex:none}
-#qrbox .q svg{display:block;width:148px;height:148px}
-@media (prefers-reduced-motion:reduce){#site-drawer,html.site-menu #site-drawer{transition:none}}`;
+/* ---------- styles: css/site.css (loaded in every page's <head>; js/early.js sets the html classes there too) ---------- */
 
 /* ---------- overlay (host page only) ---------- */
 let frame = null, shown = HOST;
@@ -123,7 +74,6 @@ function open(id){
   }
   shown = id;
   html.classList.toggle("site-overlay", id !== HOST);
-  place();
   drawList();
   subs.forEach(f => f(id));
 }
@@ -161,21 +111,6 @@ function onKey(e){
 let burger = null, drawer = null, catcher = null, mq = null, holdCatch = false;
 const wide = () => html.classList.contains("site-wide");
 const saved = () => { try { return localStorage.getItem(KEY) !== "0"; } catch (e) { return true; } };
-// where the burger lives: at the top of the docked sidebar; otherwise first in the analyser's header, or floating at
-// the top left (other pages, and over the analyser's overlay), first in <body> so it is the first stop for Tab
-function place(){
-  if (!burger) return;
-  const top = isHost && document.querySelector("header.top .topin");
-  let box, before = null;
-  if (html.classList.contains("site-docked")){ box = drawer.querySelector(".hd"); before = box.firstChild; }
-  else if (top && shown === HOST){ box = top; before = top.firstChild; }
-  else { box = document.body; before = document.body.firstChild; }   // first in the tab order, before the sidebar
-  if (burger.parentNode !== box || (before && before !== burger)){
-    const had = document.activeElement === burger;
-    box.insertBefore(burger, before);
-    if (had) burger.focus();   // moving a focused element drops its focus
-  }
-}
 function menu(on){
   if (!drawer) return;
   if (on == null) on = !html.classList.contains("site-menu");
@@ -183,7 +118,6 @@ function menu(on){
   html.classList.toggle("site-docked", on && wide());
   burger.setAttribute("aria-expanded", on ? "true" : "false");
   if (on && !wide()) catcher.hidden = false; else if (!holdCatch) catcher.hidden = true;
-  place();
   syncFrame();
   if (on && !wide()){ const a = drawer.querySelector('a[aria-current="page"]') || drawer.querySelector("a"); if (a) setTimeout(() => a.focus(), 0); }
 }
@@ -195,32 +129,41 @@ function mode(){   // on load and whenever the screen crosses WIDE: docked as la
 function drawList(){
   if (!drawer) return;
   const cur = isHost ? shown : here && here.id;
-  drawer.querySelector(".hd b").textContent = "Calculating Love";
+  const hb = drawer.querySelector(".hd b"); if (hb.textContent !== "Calculating Love") hb.textContent = "Calculating Love";
   drawer.querySelector(".x").setAttribute("aria-label", T("Close menu", "Menüyü kapat"));
   drawer.setAttribute("aria-label", T("Pages", "Sayfalar"));
   burger.setAttribute("aria-label", T("Pages", "Sayfalar"));
   burger.title = T("Pages", "Sayfalar");
-  drawer.querySelector("ul").innerHTML = PAGES.map(p =>
-    `<li><a href="${url(p)}" data-page="${p.id}"${p.id === cur ? ' aria-current="page"' : ""}></a></li>`).join("");
-  drawer.querySelectorAll("a").forEach(a => { a.textContent = label(PAGES.find(p => p.id === a.dataset.page)); });
+  const ul = drawer.querySelector("ul");
+  if (ul.querySelectorAll("a[data-page]").length !== PAGES.length)
+    ul.innerHTML = PAGES.map(p => `<li><a href="${url(p)}" data-page="${p.id}"></a></li>`).join("");
+  ul.querySelectorAll("a[data-page]").forEach(a => {
+    const p = PAGES.find(x => x.id === a.dataset.page);
+    if (p.id === cur) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (a.textContent !== label(p)) a.textContent = label(p);   // (the markup holds both languages, CSS shows one; same text, nothing moves)
+  });
 }
 function build(){
-  const st = document.createElement("style"); st.id = "site-nav-css"; st.textContent = CSS; document.head.appendChild(st);
-  if (!isHost) html.classList.add("sitenav-page");
+  if (!isHost) html.classList.add("sitenav-page"); else html.classList.add("sitenav-host");
   if (embedded){   // the analyser's own menu stays on screen beside / above the overlay: exactly one menu
+    html.classList.add("sitenav-embedded");
+    ["site-burger", "site-drawer", "site-catch"].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });   // (hidden by CSS until now)
     try { if (parent.document.documentElement.classList.contains("site-docked")) html.classList.add("sitenav-flush"); } catch (e) {}
     return;
   }
-  burger = document.createElement("button");
-  burger.id = "site-burger"; burger.type = "button";
-  burger.setAttribute("aria-controls", "site-drawer"); burger.setAttribute("aria-expanded", "false");
-  burger.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
-  if (!isHost) burger.classList.add("float");
-  drawer = document.createElement("nav"); drawer.id = "site-drawer";
-  drawer.innerHTML = '<div class="hd"><b></b><button type="button" class="x">✕</button></div><ul></ul>';
-  catcher = document.createElement("div"); catcher.id = "site-catch"; catcher.hidden = true;
-  document.body.prepend(drawer);   // the menu comes first in the tab order, as it comes first on screen
-  document.body.append(catcher);
+  burger = document.getElementById("site-burger");
+  drawer = document.getElementById("site-drawer");
+  catcher = document.getElementById("site-catch");
+  if (!burger || !drawer){   // a page without the menu markup: make it (it then appears a moment after the page)
+    burger = document.createElement("button");
+    burger.id = "site-burger"; burger.type = "button";
+    burger.setAttribute("aria-controls", "site-drawer"); burger.setAttribute("aria-expanded", "false");
+    burger.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+    drawer = document.createElement("nav"); drawer.id = "site-drawer";
+    drawer.innerHTML = '<div class="hd"><b></b><button type="button" class="x">✕</button></div><ul></ul>';
+    document.body.prepend(burger, drawer);
+  }
+  if (!catcher){ catcher = document.createElement("div"); catcher.id = "site-catch"; catcher.hidden = true; document.body.append(catcher); }
   const release = () => { if (!html.classList.contains("site-menu")) catcher.hidden = true; };
   catcher.addEventListener("pointerdown", e => {
     e.preventDefault();
@@ -248,7 +191,7 @@ function build(){
   if (mq.addEventListener) mq.addEventListener("change", mode); else if (mq.addListener) mq.addListener(mode);
   drawList();
   mode();
-  if (HA.onLang) HA.onLang(drawList);
+  if (HA.onLang) HA.onLang(() => { html.setAttribute("data-lang", lang()); drawList(); });
 }
 
 // standalone pages follow the theme chosen in the analyser (same key it saves)

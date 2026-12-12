@@ -29,6 +29,15 @@ html = re.sub(r'<!-- nobundle\b.*?<!-- /nobundle -->\n?', '', html, flags=re.S)
 # has neither, so it keeps the strict policy: connections to its own file only
 html, n = re.subn(r"(connect-src 'self' blob: data:)[^\";]*", r"\1", html, count=1)
 assert n == 1, "index.html: Content-Security-Policy connect-src not found"
+# the website hosts its fonts itself (css/site.css, in a nobundle block); the offline file asks Google Fonts as before
+GOOGLE = ('<link rel="preconnect" href="https://fonts.googleapis.com">\n<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:'
+          'opsz,wght@8..60,400;8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">\n')
+html, n = re.subn(r'(<link rel="icon"[^\n]*\n)', lambda m: m.group(1) + GOOGLE, html, count=1)
+assert n == 1, "index.html: icon link not found"
+html, n = re.subn(r"style-src 'self' 'unsafe-inline'; font-src 'self' data:;",
+                  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:;", html, count=1)
+assert n == 1, "index.html: Content-Security-Policy style-src / font-src not found"
+html = html.replace('<html lang="en" data-site-host data-i18n>', '<html lang="en">', 1)
 html = re.sub(r'<link rel="stylesheet" href="([^"]+)">', css, html)
 html = re.sub(r'<script src="([^"]+)"></script>', js, html)
 out = ROOT / "dist" / "Hinge_Analyser.html"

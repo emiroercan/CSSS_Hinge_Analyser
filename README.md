@@ -13,7 +13,7 @@ Analyse your own Hinge data export in the browser. Made for **"Calculating Love"
 
 ## Site menu
 
-A list of the site's pages (Hinge Analyser, Game Theory, the 37% rule, Quiz) on every page. On screens 1100 px wide or more it is a sidebar at the left, open when a page loads; the page sits beside it, nothing is covered. The burger at its top collapses / expands it, and the browser remembers that choice. On narrower screens (phones) the burger opens it as a drawer over the page; a tap outside it, Esc or picking a page closes it. Inside the analyser another page opens in an overlay to the right of the sidebar, so a loaded export is never lost; "Hinge Analyser" closes the overlay. A page opened by its own address (e.g. `game.html`) links normally.
+A list of the site's pages (Hinge Analyser, Game Theory, the 37% rule, Quiz) on every page. Its markup is written in each page and `js/early.js` (in `<head>`) sets its layout before anything is drawn, so pages appear once, with the sidebar already in place, instead of jumping when it arrives. The fonts are served from the site itself (`assets/fonts`, `css/site.css`), so no page waits for Google Fonts. On screens 1100 px wide or more it is a sidebar at the left, open when a page loads; the page sits beside it, nothing is covered. The burger at its top collapses / expands it, and the browser remembers that choice. On narrower screens (phones) the burger opens it as a drawer over the page; a tap outside it, Esc or picking a page closes it. Inside the analyser another page opens in an overlay to the right of the sidebar, so a loaded export is never lost; "Hinge Analyser" closes the overlay. A page opened by its own address (e.g. `game.html`) links normally.
 
 ### Adding a page
 
