@@ -547,7 +547,7 @@ function hostBar(){
     h("span", {class: "grow"}),
     h("button", {class: "btn ghost small", type: "button", text: L("Players", "Oyuncular"), onclick: () => { playersOpen = true; drawPlayersDialog(); }}),
     hst.phase !== "final" && hst.phase !== "lobby" ? h("button", {class: "btn danger small", type: "button", "data-act": "end", text: L("End quiz", "Quizi bitir"),
-      onclick: () => { if (confirm(L("End the quiz now and show the final ranking?", "Quiz şimdi bitirilip final sıralaması gösterilsin mi?"))) act("end"); }}) : null);
+      onclick: async () => { if (await ask(L("End the quiz now and show the final ranking?", "Quiz şimdi bitirilip final sıralaması gösterilsin mi?"), L("End quiz", "Quizi bitir"), true)) act("end"); }}) : null);
   return {bar, update(){ n.textContent = fmtInt(hst.players.length); }};
 }
 function qLabel(q){ return {choice: L("Multiple choice", "Çoktan seçmeli"), text: L("Type the answer", "Cevabı yaz"), number: L("Guess the number", "Sayıyı tahmin et"), percent: L("Guess the percentage", "Yüzdeyi tahmin et")}[q.type]; }
@@ -572,7 +572,7 @@ function hostLobby(){
       h("div", {class: "people"}, count, chips,
         h("div", {class: "controls", style: "margin-top:24px"}, start,
           h("button", {class: "btn ghost", type: "button", "data-act": "close", text: L("Cancel room", "Odayı iptal et"),
-            onclick: () => { if (confirm(L("Close this room? Players will be sent out.", "Oda kapatılsın mı? Oyuncular çıkarılır."))) act("close"); }}),
+            onclick: async () => { if (await ask(L("Close this room? Players will be sent out.", "Oda kapatılsın mı? Oyuncular çıkarılır."), L("Close the room", "Odayı kapat"), true)) act("close"); }}),
           h("span", {class: "muted", text: L(`${hst.count} questions`, `${hst.count} soru`) + (hst.quiz.title ? " · " + hst.quiz.title : "")})))));
   return {el, update(){
     b.update();
@@ -584,7 +584,7 @@ function hostLobby(){
   }};
 }
 function shownLink(link){ let t = link; try { t = decodeURIComponent(link); } catch (e) {} return t.replace(/^https?:\/\//, ""); }
-function kick(p){ if (confirm(L(`Remove ${p.name} from the quiz?`, `${p.name} quizden çıkarılsın mı?`))) act("kick", {player: p.id}); }
+async function kick(p){ if (await ask(L(`Remove ${p.name} from the quiz?`, `${p.name} quizden çıkarılsın mı?`), L("Remove", "Çıkar"), true)) act("kick", {player: p.id}); }
 
 function questionHead(q){
   return [h("p", {class: "qmeta", text: L(`Question ${hst.qi + 1} of ${hst.count}`, `Soru ${hst.qi + 1} / ${hst.count}`) + " · " + qLabel(q)}),
@@ -729,8 +729,8 @@ function hostFinal(){
     ps.length ? h("div", {class: "podium"}, col(1, "p2"), col(0, "p1"), col(2, "p3")) : h("p", {class: "muted", text: L("Nobody played.", "Kimse oynamadı.")}),
     h("ol", {class: "fulllist card"}, ps.map(p => h("li", null, h("b", {class: "num", text: p.rank + "."}), h("span", {class: "nm", text: p.name}), h("span", {class: "t", text: fmtInt(p.total)})))),
     h("div", {class: "controls"},
-      h("button", {class: "btn ghost", type: "button", "data-act": "close", text: L("Close the room and go back to the editor", "Odayı kapat, editöre dön"),
-        onclick: () => { if (confirm(L("Close the room? The ranking disappears from the players' phones.", "Oda kapatılsın mı? Sıralama oyuncuların telefonlarından kaybolur."))) act("close"); }}))),
+      h("button", {class: "btn ghost", type: "button", "data-act": "close", text: L("Close the room and go back to the quiz", "Odayı kapat, quize dön"),
+        onclick: async () => { if (await ask(L("Close the room? The ranking disappears from the players' phones.", "Oda kapatılsın mı? Sıralama oyuncuların telefonlarından kaybolur."), L("Close the room", "Odayı kapat"), true)) act("close"); }}))),
   update: b.update};
 }
 
@@ -756,11 +756,20 @@ function drawPlayersDialog(){
       : h("p", {class: "muted", text: L("No players yet.", "Henüz oyuncu yok.")})));
 }
 
-/* ====================================================================== EDITOR */
-let draft = null, edErrors = null, serverOk = null;
+/* ====================================================================== QUIZ STUDIO (host, no room open)
+ * Two screens, styled like the Fropie stock panel (page header, cards, list + detail):
+ *   the library  ?host=1            the team's quizzes on the quiz server, and the ones kept only in this browser
+ *   the studio   ?host=1&quiz=<id>  one quiz: its questions on the left, the selected question on the right
+ *                ?host=1&quiz=local a quiz kept only in this browser (no server, an old server, or an edit link)
+ * Everything is saved automatically: a team quiz on the server within a second (with the editor's name, so the library
+ * shows who changed what last), a local quiz in this browser's list. The studio asks for newer revisions every few
+ * seconds and merges them question by question, so two people can work on one quiz, one after the other or at once. */
+let draft = null, serverInfo = null, view = null, selQid = null, notice = null;
+const K_ME = "quiz-me";
 const TYPE_NAMES = () => ({choice: L("Multiple choice", "Çoktan seçmeli"), text: L("Text answer", "Yazılı cevap"), number: L("Number", "Sayı"), percent: L("Percentage", "Yüzde")});
+const TYPE_SHORT = () => ({choice: L("Choice", "Seçmeli"), text: L("Text", "Yazılı"), number: L("Number", "Sayı"), percent: L("Percent", "Yüzde")});
 
-// every question has an id (never exported): it lets two people's edits of the same shared quiz be merged question by question
+// every question has an id (never exported): it lets two people's edits of one team quiz be merged question by question
 const newQid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
 const goodQid = x => typeof x === "string" && /^[a-z0-9]{4,24}$/.test(x);
 function blank(type){
@@ -858,7 +867,6 @@ function validate(d){
   });
   return errs;
 }
-// features a quiz needs beyond a 1.0 server (same names as FEATURES in server/quiz_server.py)
 function needs(file){
   const f = new Set();
   file.questions.forEach(q => {
@@ -871,9 +879,7 @@ function needs(file){
 }
 const FEATURE_NAMES = () => ({anonymous: L("anonymous questions", "anonim sorular"), multi: L("several-answer questions", "çok cevaplı sorular"),
   poll: L("questions without a correct answer (polls)", "doğru cevabı olmayan sorular (anketler)"), bounds: L("lowest/highest scoring answers", "puan alan en düşük/en yüksek cevap")});
-let serverInfo = null;
-function saveDraft(){ store.set(K_DRAFT, draft); paintFile(); if (linked()) schedulePush(); }
-// quizzes that ship with the site (quiz/*.json); the first one is what a new editor starts with
+// quizzes that ship with the site (quiz/*.json): templates for a new quiz
 const SHIPPED = [{id: "calculating-love", file: "quiz/calculating-love.json"}, {id: "sample", file: "quiz/sample-quiz.json"}];
 async function loadShipped(id){
   const s = SHIPPED.find(x => x.id === id);
@@ -881,295 +887,14 @@ async function loadShipped(id){
   if (!r.ok) throw new Error("HTTP " + r.status);
   return fromFile(await r.json());
 }
-const loadSample = () => loadShipped("sample");
-
-/* ---------- what the draft is: meta = {name: the saved quiz it is (or null), shipped: loaded untouched from quiz/, base: its
-   content when it was last opened or saved}. Unsaved changes = the content differs from base. ---------- */
-let meta = {name: null, shipped: false, base: null, sid: null, srev: 0, sbase: null, sname: null, sapi: null};
-const canon = d => JSON.stringify(toFile(d));
-const isDirty = () => !!draft && meta.base !== canon(draft);
-const hasContent = d => !!d && d.questions.some(q => q.text.trim());
-// replacing the draft would lose something: it has questions and is neither saved as it is nor an untouched shipped quiz
-// (a draft linked to a shared quiz is safe once the server has it: then only changes not yet sent count)
-const unsaved = () => linked() ? sDirty() : hasContent(draft) && (isDirty() || (!meta.name && !meta.shipped));
-function setDraft(d, how){   // how.shared = a shared quiz from the server ({id, name, rev}): the draft is linked to it
-  draft = ensureIds(d); edErrors = null; fileNote = null; sync.note = null;
-  const sh = how && how.shared;
-  meta = {name: (how && how.name) || null, shipped: !!(how && how.shipped), base: canon(d),
-    sid: sh ? sh.id : null, srev: sh ? sh.rev : 0, sbase: sh ? dataOf(d) : null, sname: sh ? sh.name : null, sapi: sh ? API : null};
-  sync.state = sh ? "ok" : "idle"; sync.at = sh ? Date.now() : 0;
-  store.set(K_META, meta); saveDraft();
-  if (sh) startPull();
-}
-function loadMeta(){
-  const m = store.get(K_META), s = v => (typeof v === "string" ? v : null);
-  meta = m && typeof m === "object" ? {name: s(m.name), shipped: !!m.shipped, base: s(m.base),
-      sid: s(m.sid), srev: Number.isInteger(m.srev) ? m.srev : 0, sbase: s(m.sbase), sname: s(m.sname), sapi: s(m.sapi)}
-    : {name: null, shipped: false, base: null, sid: null, srev: 0, sbase: null, sname: null, sapi: null};   // a draft from before saved quizzes existed: treated as unsaved
-}
-
-/* ---------- saved quizzes (localStorage "quiz-saved": [{name, savedAt, quiz}], newest first; quiz = the export JSON) ---------- */
 const cleanName = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 120);
+/* ---------- quizzes kept in this browser (localStorage "quiz-saved") ---------- */
 function savedList(){
   const l = store.get(K_SAVED);
   return Array.isArray(l) ? l.filter(x => x && typeof x.name === "string" && x.name && x.quiz && Array.isArray(x.quiz.questions)) : [];
 }
 function writeSaved(list){ try { localStorage.setItem(K_SAVED, JSON.stringify(list)); return true; } catch (e){ return false; } }
 const fmtWhen = t => new Date(t).toLocaleString(isTR() ? "tr-TR" : "en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
-let fileNote = null;   // {text, cls}: the last save's result, shown in the file bar until the next edit
-async function doSave(asNew){
-  if (!draft || screenKey !== "editor" || $("qdlg")) return;
-  if (linked()){ if (asNew) return shareNew(true); sync.state = sDirty() ? "saving" : sync.state; paintFile(); return pushNow(); }
-  let name = cleanName(draft.title);
-  if (asNew || !name){
-    name = await askName(asNew ? L("Save as", "Farklı kaydet") : L("Save the quiz", "Quizi kaydet"), name || (meta.name || ""));
-    if (name == null) return;
-  }
-  const list = savedList(), i = list.findIndex(x => x.name === name);
-  if (i >= 0 && name !== meta.name && !(await ask(L(`There is already a saved quiz called “${name}”. Replace it with this one?`, `“${name}” adında kayıtlı bir quiz zaten var. Bununla değiştirilsin mi?`), L("Replace", "Değiştir"), true))) return;
-  draft.title = name;
-  const t = $("qtitle"); if (t) t.value = name;
-  if (i >= 0) list.splice(i, 1);
-  list.unshift({name, savedAt: Date.now(), quiz: toFile(draft)});
-  if (!writeSaved(list)){ fileNote = {text: L("✗ Could not save: this browser's storage is full or switched off.", "✗ Kaydedilemedi: bu tarayıcının depolama alanı dolu ya da kapalı."), cls: "err"}; paintFile(); return; }
-  meta = {name, shipped: false, base: canon(draft)}; store.set(K_META, meta);
-  fileNote = {text: L(`✓ Saved “${name}” in this browser`, `✓ “${name}” bu tarayıcıya kaydedildi`), cls: "help status saved"};
-  saveDraft();
-  const ob = $("openlist"); if (ob) ob.textContent = openLabel();
-}
-const openLabel = () => L("Open…", "Aç…") + " (" + savedList().length + ")";
-function paintFile(){
-  const el = $("filestate"), sb = $("save");
-  if (!el || !draft) return;
-  paintShareButtons();
-  if (linked()) return paintSync(el, sb);
-  const dirty = isDirty();
-  if (sb){ sb.textContent = L("Save", "Kaydet") + (dirty || !meta.name ? " •" : ""); sb.dataset.dirty = dirty ? "1" : "0"; }
-  if (fileNote && !dirty){ el.className = fileNote.cls; el.textContent = fileNote.text; return; }
-  fileNote = null;
-  const s = meta.name ? savedList().find(x => x.name === meta.name) : null;
-  if (meta.name && !dirty){ el.className = "help status saved"; el.textContent = L(`Open: “${meta.name}”, saved`, `Açık: “${meta.name}”, kaydedildi`) + (s ? " " + fmtWhen(s.savedAt) : ""); }
-  else if (meta.name){ el.className = "help unsaved"; el.textContent = L(`Open: “${meta.name}” · unsaved changes`, `Açık: “${meta.name}” · kaydedilmemiş değişiklikler var`); }
-  else if (meta.shipped && !dirty){ el.className = "help"; el.textContent = L("A quiz that ships with the site, not in your saved quizzes yet.", "Siteyle gelen bir quiz; henüz kayıtlı quizlerinde değil."); }
-  else { el.className = "help unsaved"; el.textContent = L("Not saved yet · Save keeps it in this browser under its title.", "Henüz kaydedilmedi · Kaydet, quizi başlığıyla bu tarayıcıda saklar."); }
-}
-
-/* ---------- shared quizzes on the server (1.3): the draft is linked to one (meta.sid); every change is sent within a second,
-   and the editor asks every few seconds whether someone else saved a newer revision. Two people's edits are merged question
-   by question (by question id): a question changed here keeps this browser's version, one changed only there takes theirs;
-   added questions are kept, deleted ones go. The merge base is the last revision this browser has seen (meta.sbase). ---------- */
-const PUSH_MS = 600, PULL_MS = 3000;
-const sync = {busy: false, timer: 0, pullTimer: 0, state: "idle", at: 0, note: null, fails: 0};
-const dataOf = d => JSON.stringify({title: d.title, questions: d.questions});
-const linked = () => !!(meta && meta.sid && meta.sapi === API);
-const sDirty = () => linked() && !!draft && meta.sbase !== dataOf(draft);
-const shareName = () => cleanName(draft.title) || meta.sname || L("Untitled quiz", "Başlıksız quiz");
-function saveMeta(){ store.set(K_META, meta); }
-function libOk(){ return !!(serverInfo && (serverInfo.features || []).includes("library")); }
-async function needLibrary(){   // true if the server keeps shared quizzes; otherwise says why not
-  if (!libOk()){ try { serverInfo = await call("health", undefined, 6000); } catch (e){ return errText(e); } }
-  if (!libOk()) return L(`The quiz server is older than this page (version ${serverInfo.version || "?"}) and cannot keep shared quizzes. Update it to 1.3: copy the new server/ folder to the VPS and run "bash install.sh" again (server/README.md, "Updating the server").`,
-    `Quiz sunucusu bu sayfadan eski (sürüm ${serverInfo.version || "?"}) ve ortak quiz saklayamıyor. 1.3'e güncelle: yeni server/ klasörünü VPS'e kopyala ve "bash install.sh" komutunu tekrar çalıştır (server/README.md, "Updating the server").`);
-  return null;
-}
-function cleanData(x){   // a draft that came from the server, made safe for the editor (whoever wrote it)
-  const o = x && typeof x === "object" ? x : {};
-  const qs = (Array.isArray(o.questions) ? o.questions : []).slice(0, 100).map(q => {
-    q = q && typeof q === "object" ? q : {};
-    const b = Object.assign(blank(["choice", "text", "number", "percent"].includes(q.type) ? q.type : "choice"), q);
-    b.type = ["choice", "text", "number", "percent"].includes(b.type) ? b.type : "choice";
-    ["text", "note", "answer", "unit", "tolerance", "low", "high"].forEach(k => { if (k in b) b[k] = str(b[k]); });
-    ["multi", "poll", "anonymous"].forEach(k => { if (k in b) b[k] = b[k] === true; });
-    if (b.type === "choice"){
-      b.options = Array.isArray(b.options) ? b.options.slice(0, 6).map(str) : ["", ""]; while (b.options.length < 2) b.options.push("");
-      if (!Number.isInteger(b.correct) || b.correct < 0 || b.correct >= b.options.length) b.correct = 0;
-      b.corrects = Array.isArray(b.corrects) ? b.corrects.filter(i => Number.isInteger(i) && i >= 0 && i < b.options.length) : [b.correct];
-    }
-    if (b.type === "text") b.accept = Array.isArray(b.accept) ? b.accept.map(str) : [];
-    return b;
-  });
-  return ensureIds({title: str(o.title).slice(0, 120), questions: qs});
-}
-function mergeDrafts(base, mine, theirs){
-  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-  const ix = d => new Map(d.questions.map(q => [q.id, q]));
-  const B = ix(base), M = ix(mine), T = ix(theirs);
-  const keep = id => {
-    const m = M.get(id), t = T.get(id), b = B.get(id);
-    if (m && t) return b && same(m, b) ? t : m;            // changed here: mine; otherwise theirs
-    if (m) return !b ? m : same(m, b) ? null : m;           // deleted there (kept if I changed it); or new here
-    if (t) return !b ? t : same(t, b) ? null : t;           // deleted here (kept if they changed it); or new there
-    return null;
-  };
-  const ids = d => d.questions.map(q => q.id);
-  const moved = !same(ids(mine).filter(id => B.has(id)), ids(base).filter(id => M.has(id)));
-  const first = moved ? ids(mine) : ids(theirs), second = moved ? ids(theirs) : ids(mine);
-  const order = first.slice();
-  second.forEach((id, k) => {   // the other side's new questions go after the question before them there
-    if (order.includes(id)) return;
-    let at = 0;
-    for (let j = k - 1; j >= 0; j--){ const p = order.indexOf(second[j]); if (p >= 0){ at = p + 1; break; } }
-    order.splice(at, 0, id);
-  });
-  return {title: mine.title !== base.title ? mine.title : theirs.title, questions: order.map(keep).filter(Boolean)};
-}
-function schedulePush(ms){
-  if (ms === 0){ clearTimeout(sync.timer); sync.timer = 0; }
-  if (!sync.timer) sync.timer = setTimeout(() => { sync.timer = 0; push(); }, ms == null ? PUSH_MS : ms);
-}
-function pushNow(){ schedulePush(0); }
-async function push(){
-  if (!linked() || !draft) return;
-  if (sync.busy){ sync.again = true; return; }
-  if (!sDirty()){ if (sync.state === "saving") { sync.state = "ok"; paintFile(); } return; }
-  const sent = dataOf(draft), id = meta.sid;
-  sync.busy = true; sync.again = false; if (sync.state !== "offline") sync.state = "saving"; paintFile();
-  try {
-    const r = await call("lib-save", {id, rev: meta.srev, name: shareName(), data: JSON.parse(sent)}, 15000);
-    if (meta.sid === id){ meta.srev = r.rev; meta.sbase = sent; meta.sname = r.name; saveMeta(); }
-    sync.state = "ok"; sync.at = Date.now(); sync.fails = 0;
-  } catch (e){
-    if (e.code === "conflict" && e.body && e.body.current && meta.sid === id){ sync.busy = false; takeRemote(e.body.current); sync.again = true; }
-    else if (e.code === "lib_not_found" && meta.sid === id){ sync.busy = false; lostShared(); return; }
-    else if (e.code === "bad_input" || e.code === "too_large"){ sync.state = "error"; sync.err = errText(e); }
-    else { sync.state = "offline"; sync.fails++; sync.busy = false; paintFile(); schedulePush(Math.min(15000, 2000 * sync.fails)); return; }
-  }
-  sync.busy = false;
-  if (sync.again || sDirty()){ sync.again = false; if (sDirty() && sync.state !== "error") schedulePush(); }
-  paintFile();
-}
-function takeRemote(cur){   // cur = {id, name, rev, data}: a newer revision than meta.srev
-  if (!linked() || cur.id !== meta.sid || !(cur.rev > meta.srev)) return;
-  const theirs = cleanData(cur.data);
-  let base = null; try { base = meta.sbase ? cleanData(JSON.parse(meta.sbase)) : null; } catch (e) {}
-  const mine = draft, changedHere = meta.sbase !== dataOf(mine);
-  const next = changedHere && base ? mergeDrafts(base, mine, theirs) : theirs;
-  meta.srev = cur.rev; meta.sbase = dataOf(theirs); meta.sname = cur.name; saveMeta();
-  sync.at = Date.now(); sync.note = L("updated with a teammate's changes", "bir ekip arkadaşının değişiklikleriyle güncellendi");
-  if (dataOf(next) !== dataOf(mine)){ draft = next; store.set(K_DRAFT, draft); edErrors = null; redrawKeepFocus(); }
-  if (sDirty()) schedulePush();
-  paintFile();
-}
-function lostShared(){
-  const n = meta.sname;
-  meta.sid = null; meta.srev = 0; meta.sbase = null; meta.sapi = null; saveMeta(); stopPull();
-  sync.state = "idle";
-  hostMsg = L(`“${n}” is no longer on the server (someone deleted it). Your copy is still here: “Save on server” shares it again.`,
-    `“${n}” artık sunucuda yok (biri sildi). Kopyan hâlâ burada: “Sunucuya kaydet” onu yeniden paylaşır.`);
-  redrawKeepFocus();
-}
-function stopPull(){ clearTimeout(sync.pullTimer); sync.pullTimer = 0; }
-function startPull(ms){ stopPull(); sync.pullTimer = setTimeout(pull, ms == null ? PULL_MS : ms); }
-async function pull(){
-  stopPull();
-  if (screenKey !== "editor" || !linked()) return;
-  if (!document.hidden && !sync.busy){
-    const id = meta.sid;
-    try {
-      const r = await call("lib-get", {id, rev: meta.srev}, 8000);
-      if (!r.same && meta.sid === id && !sync.busy) takeRemote(r);
-      if (sync.state === "offline"){ sync.state = "ok"; sync.fails = 0; if (sDirty()) pushNow(); paintFile(); }
-    } catch (e){
-      if (e.code === "lib_not_found" && meta.sid === id) return lostShared();
-      if (e instanceof ApiError && e.retry && sync.state !== "offline"){ sync.state = "offline"; paintFile(); }
-    }
-  }
-  if (screenKey === "editor" && linked()) startPull();
-}
-document.addEventListener("visibilitychange", () => { if (!document.hidden && screenKey === "editor" && linked()) startPull(0); });
-window.addEventListener("pagehide", () => { if (sDirty() && navigator.sendBeacon){   // a last save when the tab closes (text/plain: no preflight)
-  try { navigator.sendBeacon(API + "/api/lib-save", new Blob([JSON.stringify({id: meta.sid, rev: meta.srev, name: shareName(), data: JSON.parse(dataOf(draft))})], {type: "text/plain;charset=UTF-8"})); } catch (e) {}
-} });
-function redrawKeepFocus(){   // rebuild the editor without losing the field the person is typing in
-  if (screenKey !== "editor") return;
-  const a = document.activeElement; let f = null;
-  if (a && a.id && $("app").contains(a)){
-    const card = a.closest(".qcard");
-    f = {id: a.id, qid: card ? card.dataset.qid : null, i: card ? card.dataset.i : null, s: a.selectionStart, e: a.selectionEnd};
-  }
-  const y = window.scrollY;
-  drawEditor();
-  window.scrollTo(0, y);
-  if (!f) return;
-  let id = f.id;
-  if (f.qid){ const j = draft.questions.findIndex(q => q.id === f.qid); if (j < 0) return; id = "q" + j + f.id.slice(("q" + f.i).length); }
-  const el = $(id);
-  if (el){ el.focus({preventScroll: true}); try { if (f.s != null) el.setSelectionRange(f.s, f.e); } catch (e) {} }
-}
-function paintSync(el, sb){
-  const dirty = sDirty(), n = meta.sname || shareName();
-  if (sb){ sb.textContent = L("Save", "Kaydet") + (dirty ? " •" : ""); sb.dataset.dirty = dirty ? "1" : "0"; }
-  if (sync.state === "offline"){ el.className = "err"; el.textContent = L(`✗ Can't reach the quiz server. Your changes to “${n}” are kept in this browser and will be saved on the server when it's back.`, `✗ Quiz sunucusuna ulaşılamıyor. “${n}” üzerindeki değişikliklerin bu tarayıcıda tutuluyor; sunucu geri gelince oraya kaydedilecek.`); return; }
-  if (sync.state === "error"){ el.className = "err"; el.textContent = L("✗ The server did not take the last change: ", "✗ Sunucu son değişikliği kabul etmedi: ") + (sync.err || ""); return; }
-  el.className = dirty ? "help unsaved" : "help status saved";
-  el.textContent = dirty ? L(`☁ Shared on the server: “${n}” · saving…`, `☁ Sunucuda ortak: “${n}” · kaydediliyor…`)
-    : L(`☁ Shared on the server: “${n}” · every change is saved`, `☁ Sunucuda ortak: “${n}” · her değişiklik kaydediliyor`)
-      + (sync.at ? L(" · synced ", " · eşitlendi ") + new Date(sync.at).toLocaleTimeString(isTR() ? "tr-TR" : "en-GB", {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "")
-      + (sync.note ? " · " + sync.note : "");
-}
-function paintShareButtons(){
-  const on = linked();
-  const a = $("share"), b = $("sharelink"), c = $("unshare");
-  if (a) a.hidden = on;
-  if (b) b.hidden = !on;
-  if (c) c.hidden = !on;
-  const sa = $("saveas"); if (sa) sa.textContent = on ? L("Save a copy…", "Kopya kaydet…") : L("Save as…", "Farklı kaydet…");
-}
-const shareURL = id => { const u = pageBase(); u.searchParams.set("host", "1"); u.searchParams.set("quiz", id);
-  if (PARAM_API && PARAM_API !== DEFAULT_API) u.searchParams.set("api", PARAM_API); return u.href; };
-async function shareNew(copy){   // puts the quiz in the editor on the server as a new shared quiz and links the editor to it
-  if (!draft || $("qdlg")) return;
-  const why = await needLibrary();
-  if (why){ fileNote = null; const el = $("filestate"); if (el){ el.className = "err"; el.textContent = why; } return; }
-  const name = await askName(copy ? L("Save a copy on the server", "Sunucuya bir kopya kaydet") : L("Save on the server", "Sunucuya kaydet"),
-    copy ? cleanName(shareName() + L(" (copy)", " (kopya)")) : shareName(),
-    L("Everyone with the link (and everyone who opens the editor's Open… list) sees and edits this quiz.", "Linke sahip herkes (ve editörün Aç… listesini açan herkes) bu quizi görür ve düzenler."));
-  if (name == null) return;
-  draft.title = name; const t = $("qtitle"); if (t) t.value = name;
-  const d = ensureIds(JSON.parse(dataOf(draft)));
-  try {
-    const r = await call("lib-save", {name, data: d}, 15000);
-    setDraft(d, {shared: r});
-    drawEditor();
-    showLink("share", shareURL(r.id), name);
-  } catch (e){ const el = $("filestate"); if (el){ el.className = "err"; el.textContent = errText(e); } }
-}
-async function openShared(id, quiet){   // loads a shared quiz into the editor (asks first if that would lose something)
-  let r;
-  try { r = await call("lib-get", {id}, 10000); }
-  catch (e){
-    if (!quiet){ hostMsg = e.code === "lib_not_found" ? L("That shared quiz is not on the server (it may have been deleted).", "O ortak quiz sunucuda yok (silinmiş olabilir).")
-      : L("Could not open the shared quiz: ", "Ortak quiz açılamadı: ") + errText(e); drawEditor(); }
-    return false;
-  }
-  if (linked() && meta.sid === r.id){ takeRemote(r); startPull(); return true; }
-  if (unsaved()){
-    if (quiet) return false;
-    drawEditor();
-    if (!(await ask(L(`Open the shared quiz “${r.name}”? The quiz in the editor has unsaved changes; they will be lost.`, `“${r.name}” ortak quizi açılsın mı? Editördeki quizde kaydedilmemiş değişiklikler var; kaybolacaklar.`), L("Open", "Aç"), true))) return false;
-  }
-  setDraft(cleanData(r.data), {shared: r});
-  sync.at = Date.now();
-  drawEditor(); if (!quiet) window.scrollTo(0, 0);
-  return true;
-}
-async function autoShared(){   // a fresh editor (or one with an untouched shipped quiz) opens the team's latest shared quiz
-  if (linked() || !draft || !(meta.shipped && !isDirty()) || !libOk()) return;
-  let l; try { l = await call("lib-list", {}, 8000); } catch (e){ return; }
-  const x = l.quizzes && l.quizzes[0];
-  if (!x || linked() || !(meta.shipped && !isDirty()) || screenKey !== "editor" || $("qdlg")) return;
-  if (await openShared(x.id, true)){
-    hostMsg = L(`Opened the shared quiz “${x.name}”, the last one changed on the server. Open… lists the others.`, `Sunucuda en son değişen ortak quiz “${x.name}” açıldı. Diğerleri Aç… listesinde.`);
-    drawEditor();
-  }
-}
-function unshare(){
-  meta.sid = null; meta.srev = 0; meta.sbase = null; meta.sapi = null; meta.name = null; meta.shipped = false; meta.base = canon(draft); saveMeta(); stopPull();
-  sync.state = "idle"; sync.note = null;
-  fileNote = {text: L("Disconnected: this copy is only in this browser now. Changes are no longer sent to the server.", "Bağlantı kesildi: bu kopya artık yalnızca bu tarayıcıda. Değişiklikler artık sunucuya gönderilmiyor."), cls: "help"};
-  paintFile();
-}
-
 /* ---------- in-page dialogs (never window.confirm / prompt) ---------- */
 function modal(label, body, onCancel){
   const old = $("qdlg"); if (old && old._cancel) old._cancel();
@@ -1193,29 +918,6 @@ function ask(message, okText, danger){
     setTimeout(() => no.focus(), 0);
   });
 }
-function askName(title, initial, help){
-  return new Promise(res => {
-    let m;
-    const f = h("input", {class: "field", id: "dlgname", maxlength: 120, value: initial || "", autocomplete: "off", enterkeyhint: "done"});
-    const err = h("p", {class: "err", role: "alert"});
-    const form = h("form", {class: "dlgbody", novalidate: true},
-      h("h2", {text: title}),
-      h("div", null, h("label", {class: "lbl", for: "dlgname", text: L("Name (also the quiz title)", "Ad (aynı zamanda quizin başlığı)")}), f),
-      help ? h("p", {class: "help", text: help}) : null,
-      err,
-      h("div", {class: "row"}, h("button", {class: "btn", type: "submit", "data-dlg": "ok", text: L("Save", "Kaydet")}),
-        h("button", {class: "btn ghost", type: "button", "data-dlg": "cancel", text: L("Cancel", "Vazgeç"), onclick: () => { m.close(); res(null); }})));
-    form.addEventListener("submit", ev => {
-      ev.preventDefault();
-      const n = cleanName(f.value);
-      if (!n){ err.textContent = L("Give the quiz a name.", "Quize bir ad ver."); f.focus(); return; }
-      m.close(); res(n);
-    });
-    m = modal(title, form, () => res(null));
-    setTimeout(() => { f.focus(); f.select(); }, 0);
-  });
-}
-
 /* ---------- links: the quiz JSON, deflate-raw compressed ("z.") or plain ("b."), base64url, in the address's #hash
    (the part after # never reaches GitHub's or any other server) ---------- */
 const LINK_MAX = 400000, JSON_MAX = 256 * 1024;   // the quiz JSON at most 256 KB, as the server's limit for a new room
@@ -1322,326 +1024,899 @@ async function demoLinkFor(file){   // the quiz must pass the server's checks: a
   HA.quizScore.validateQuiz(file);
   return demoURL(await packQuiz(file));
 }
-async function copyDemoLink(out){
-  edErrors = validate(draft);
-  if (Object.keys(edErrors).length){ drawEditor(); const n = $("filestate"); if (n){ n.className = "err"; n.textContent = L("Fix the marked questions first: a demo needs a complete quiz.", "Önce işaretli soruları düzelt: deneme için quiz eksiksiz olmalı."); }
-    const first = document.querySelector(".qerr"); if (first) first.scrollIntoView({block: "center"}); return; }
-  edErrors = null;
-  try { showLink("demo", await demoLinkFor(toFile(draft)), cleanName(draft.title)); }
-  catch (e){ if (out){ out.className = "err"; out.textContent = linkErrText(e.code === "bad_quiz" || e.code === "bad_input" ? e : {code: "broken"}); } }
-}
-async function copyEditLink(){ showLink("edit", editURL(await packQuiz(toFile(draft))), cleanName(draft.title)); }
-
-/* ---------- the Open list ---------- */
-function openList(){
-  const ul = h("ul", {class: "slist", id: "savedlist"});
-  const sul = h("ul", {class: "slist", id: "sharedlist"}, h("li", {class: "muted", text: L("Asking the server…", "Sunucuya soruluyor…")}));
-  let m;
-  const drawShared = async () => {
-    const why = await needLibrary();
-    if (why){ sul.replaceChildren(h("li", {class: "muted", text: why})); return; }
-    let l; try { l = await call("lib-list", {}, 8000); } catch (e){ sul.replaceChildren(h("li", {class: "muted", text: errText(e)})); return; }
-    const qs = l.quizzes || [];
-    sul.replaceChildren(...(qs.length ? qs.map(x => {
-      const li = h("li", {"data-id": x.id});
-      const here = linked() && meta.sid === x.id;
-      const info = h("div", {class: "grow sinfo"}, h("b", {class: "sname", text: x.name}),
-        h("span", {class: "muted", text: L(`${x.count} questions · changed ${fmtWhen(x.updated * 1000)}`, `${x.count} soru · ${fmtWhen(x.updated * 1000)} değişti`) + (here ? L(" · open now", " · şu an açık") : "")}));
-      const msg = h("p", {class: "err", role: "alert", hidden: true});
-      const buttons = h("div", {class: "row"},
-        h("button", {class: "btn small", type: "button", "data-s": "sopen", text: L("Open", "Aç"), onclick: () => { m.close(); openShared(x.id); }}),
-        h("button", {class: "btn ghost small", type: "button", "data-s": "slink", text: L("Link", "Link"), onclick: () => { m.close(); showLink("share", shareURL(x.id), x.name); }}),
-        h("button", {class: "btn danger small", type: "button", "data-s": "sdel", text: L("Delete", "Sil"), onclick: () => {
-          buttons.replaceChildren(h("span", {class: "dlgmsg", text: L(`Delete “${x.name}” from the server, for everyone?`, `“${x.name}” sunucudan, herkes için silinsin mi?`)}),
-            h("button", {class: "btn danger small", type: "button", "data-s": "sdel-yes", text: L("Delete", "Sil"), onclick: async () => {
-              try { await call("lib-delete", {id: x.id}, 8000); } catch (e){ if (e.code !== "lib_not_found"){ msg.hidden = false; msg.textContent = errText(e); return; } }
-              if (linked() && meta.sid === x.id) unshare();
-              drawShared(); }}),
-            h("button", {class: "btn ghost small", type: "button", "data-s": "sdel-no", text: L("Keep", "Tut"), onclick: drawShared}));
-          const y = buttons.querySelector("[data-s=sdel-no]"); if (y) y.focus(); }}));
-      li.append(info, buttons, msg);
-      return li;
-    }) : [h("li", {class: "muted", text: L("No shared quizzes yet. “Save on server” puts the quiz in the editor there.", "Henüz ortak quiz yok. “Sunucuya kaydet”, editördeki quizi oraya koyar.")})]));
-  };
-  const draw = () => {
-    const list = savedList();
-    ul.replaceChildren(...(list.length ? list.map(x => {
-      const li = h("li", {"data-name": x.name});
-      const info = h("div", {class: "grow sinfo"}, h("b", {class: "sname", text: x.name}),
-        h("span", {class: "muted", text: L(`${x.quiz.questions.length} questions · saved ${fmtWhen(x.savedAt)}`, `${x.quiz.questions.length} soru · ${fmtWhen(x.savedAt)} kaydedildi`)
-          + (x.name === meta.name ? L(" · open now", " · şu an açık") : "")}));
-      const msg = h("p", {class: "err", role: "alert", hidden: true});
-      const buttons = h("div", {class: "row"},
-        h("button", {class: "btn small", type: "button", "data-s": "open", text: L("Open", "Aç"), onclick: () => openSaved(x, m)}),
-        h("button", {class: "btn ghost small", type: "button", "data-s": "demo", text: L("Demo link", "Deneme linki"), onclick: async () => {
-          try { const url = await demoLinkFor(x.quiz); m.close(); showLink("demo", url, x.name); }
-          catch (e){ msg.hidden = false; msg.textContent = linkErrText(e.code === "bad_quiz" || e.code === "bad_input" ? e : {code: "broken"}); } }}),
-        h("button", {class: "btn danger small", type: "button", "data-s": "del", text: L("Delete", "Sil"), onclick: () => {
-          buttons.replaceChildren(h("span", {class: "dlgmsg", text: L(`Delete “${x.name}” from this browser?`, `“${x.name}” bu tarayıcıdan silinsin mi?`)}),
-            h("button", {class: "btn danger small", type: "button", "data-s": "del-yes", text: L("Delete", "Sil"), onclick: () => {
-              writeSaved(savedList().filter(y => y.name !== x.name));
-              if (meta.name === x.name){ meta.name = null; store.set(K_META, meta); }
-              draw(); paintFile(); const ob = $("openlist"); if (ob) ob.textContent = openLabel(); }}),
-            h("button", {class: "btn ghost small", type: "button", "data-s": "del-no", text: L("Keep", "Tut"), onclick: draw}));
-          const y = buttons.querySelector("[data-s=del-no]"); if (y) y.focus(); }}));
-      li.append(info, buttons, msg);
-      return li;
-    }) : [h("li", {class: "muted", text: L("No saved quizzes yet. “Save” keeps the quiz in the editor here, in this browser.", "Henüz kayıtlı quiz yok. “Kaydet”, editördeki quizi burada, bu tarayıcıda saklar.")})]));
-  };
-  draw();
-  m = modal(L("Saved quizzes", "Kayıtlı quizler"), h("div", {class: "dlgbody"},
-    h("div", {class: "row"}, h("h2", {class: "grow", text: L("Shared on the server", "Sunucuda ortak")}),
-      h("button", {class: "btn ghost small", type: "button", text: L("Close", "Kapat"), onclick: () => m.close()})),
-    h("p", {class: "help", text: L("Everyone on the team sees these; changes are saved for everyone.", "Ekipteki herkes bunları görür; değişiklikler herkes için kaydedilir.")}),
-    sul,
-    h("h2", {text: L("In this browser", "Bu tarayıcıda")}),
-    h("p", {class: "help", text: L("Kept in this browser only. To move a quiz to another device, use its edit link (or Export JSON).", "Yalnızca bu tarayıcıda saklanır. Bir quizi başka bir cihaza taşımak için düzenleme linkini (ya da JSON dışa aktarmayı) kullan.")}),
-    ul));
-  drawShared();
-  setTimeout(() => { const b = ul.querySelector("button"); if (b) b.focus(); }, 0);
-}
-async function openSaved(x, m){
-  m.close();
-  if (x.name === meta.name && !isDirty()) return;
-  if (unsaved() && !(await ask(L(`Open “${x.name}”? The quiz in the editor has unsaved changes; they will be lost.`, `“${x.name}” açılsın mı? Editördeki quizde kaydedilmemiş değişiklikler var; kaybolacaklar.`), L("Open", "Aç"), true))) return;
-  let d;
-  try { d = fromFile(x.quiz); } catch (e){ hostMsg = L("This saved quiz cannot be read.", "Bu kayıtlı quiz okunamıyor."); drawEditor(); return; }
-  setDraft(d, {name: x.name}); drawEditor(); window.scrollTo(0, 0);
-}
-
-/* ---------- an edit link (#q=…) opened: ask before replacing an unsaved draft, then offer to save ---------- */
-let linkOffer = false;
-async function takeEditLink(data){
-  history.replaceState(null, "", location.pathname + location.search);   // a reload must not ask again
-  let d;
-  try { d = fromFile(await unpackQuiz(data)); }
-  catch (e){ hostMsg = L("Could not open the edit link: ", "Düzenleme linki açılamadı: ") + linkErrText(e instanceof LinkError ? e : {code: "broken"}); return; }
-  if (unsaved()){
-    drawEditor();
-    const t = cleanName(d.title) || L("untitled", "başlıksız");
-    if (!(await ask(L(`This link holds the quiz “${t}” (${d.questions.length} questions). Replace the quiz in the editor? It has unsaved changes, which will be lost.`,
-      `Bu link “${t}” quizini (${d.questions.length} soru) içeriyor. Editördeki quiz bununla değiştirilsin mi? Editördekinde kaydedilmemiş değişiklikler var; kaybolacaklar.`), L("Replace", "Değiştir"), true))){
-      hostMsg = L("Kept your draft. The quiz from the link was not loaded.", "Taslağın korundu. Linkteki quiz yüklenmedi."); return;
-    }
-  }
-  setDraft(d, {}); linkOffer = true;
-}
 function tooOld(missing){
   const v = serverInfo && serverInfo.version ? serverInfo.version : "?";
   return L(`The quiz server is older than this page (server version ${v}) and cannot run: ${missing.map(f => FEATURE_NAMES()[f]).join(", ")}. Update it: copy the new server/ folder to the VPS and run "bash install.sh" again (server/README.md, "Updating the server"). Or remove those settings from the quiz.`,
     `Quiz sunucusu bu sayfadan eski (sunucu sürümü ${v}) ve şunları çalıştıramaz: ${missing.map(f => FEATURE_NAMES()[f]).join(", ")}. Güncelle: yeni server/ klasörünü VPS'e kopyala ve "bash install.sh" komutunu tekrar çalıştır (server/README.md, "Updating the server"). Ya da bu ayarları quizden çıkar.`);
 }
-async function checkServer(out){
-  out.textContent = L("Checking the quiz server…", "Quiz sunucusu kontrol ediliyor…"); out.className = "help";
-  let need = [];
-  try { const j = await call("health", undefined, 6000); serverOk = !!j.ok; serverInfo = j; need = needs(toFile(draft)).filter(f => !(j.features || []).includes(f)); }
-  catch (e){ serverOk = false; }
-  if (serverOk && need.length){ out.className = "err"; out.textContent = tooOld(need); return; }
-  out.className = serverOk ? "help status saved" : "err";
-  out.textContent = serverOk ? L(`✓ Quiz server reachable: ${apiLabel()}`, `✓ Quiz sunucusuna ulaşılıyor: ${apiLabel()}`)
-    : L(`✗ Can't reach the quiz server at ${apiLabel()}. Check the address in js/quiz-config.js (or ?api=) and that the server is running.`,
-        `✗ ${apiLabel()} adresindeki quiz sunucusuna ulaşılamıyor. js/quiz-config.js içindeki adresi (ya da ?api=) ve sunucunun çalıştığını kontrol et.`);
+function askText(title, initial, label, help, okText, max){
+  return new Promise(res => {
+    let m;
+    const f = h("input", {class: "sinput", id: "dlgname", maxlength: max || 120, value: initial || "", autocomplete: "off", enterkeyhint: "done"});
+    const err = h("p", {class: "err", role: "alert"});
+    const form = h("form", {class: "dlgbody", novalidate: true},
+      h("h2", {text: title}),
+      h("div", null, h("label", {class: "lbl2", for: "dlgname", text: label}), f),
+      help ? h("p", {class: "help", text: help}) : null, err,
+      h("div", {class: "dfoot"}, h("button", {class: "sbtn plain", type: "button", "data-dlg": "cancel", text: L("Cancel", "Vazgeç"), onclick: () => { m.close(); res(null); }}),
+        h("button", {class: "sbtn primary", type: "submit", "data-dlg": "ok", text: okText || L("Save", "Kaydet")})));
+    form.addEventListener("submit", ev => {
+      ev.preventDefault();
+      const n = cleanName(f.value).slice(0, max || 120);
+      if (!n){ err.textContent = L("Type a name.", "Bir ad yaz."); f.focus(); return; }
+      m.close(); res(n);
+    });
+    m = modal(title, form, () => res(null));
+    setTimeout(() => { f.focus(); f.select(); }, 0);
+  });
 }
 
-async function renderEditor(){
-  stopLoop(); screenKey = "editor"; screenUpdate = null;
-  if (!draft){
-    draft = store.get(K_DRAFT);
-    if (draft && Array.isArray(draft.questions)){ loadMeta(); ensureIds(draft); }
-    else {   // a new editor starts with the first shipped quiz (Calculating Love); an existing draft is never replaced here
-      let d = null;
-      for (const s of SHIPPED){ try { d = await loadShipped(s.id); break; } catch (e) {} }
-      if (d) setDraft(d, {shipped: true});
-      else { draft = {title: "", questions: [blank("choice")]}; meta = {name: null, shipped: false, base: canon(draft)}; }
+/* ---------- who is editing (shown to the team as "last changed by") ---------- */
+const me = () => cleanName(store.get(K_ME) || "").slice(0, 30);
+async function askMe(){
+  const n = await askText(L("Your name", "Adın"), me(), L("Name", "Ad"),
+    L("Shown next to the quizzes you change, so the team knows who did what. Kept in this browser.", "Değiştirdiğin quizlerin yanında görünür; ekip kimin ne yaptığını bilir. Bu tarayıcıda saklanır."), L("Save", "Kaydet"), 30);
+  if (n == null) return false;
+  store.set(K_ME, n); return true;
+}
+function relTime(ms){
+  if (!ms) return "";
+  const s = (Date.now() - ms) / 1000;
+  if (s < 45) return L("just now", "az önce");
+  if (s < 3600) return L(`${Math.round(s / 60)} min ago`, `${Math.round(s / 60)} dk önce`);
+  if (s < 86400) return L(`${Math.round(s / 3600)} h ago`, `${Math.round(s / 3600)} sa önce`);
+  if (s < 172800) return L("yesterday", "dün");
+  return fmtWhen(ms);
+}
+
+/* ---------- what the draft is: meta.lid = its entry in this browser's list; meta.sid.. = the team quiz it is linked to ---------- */
+let meta = {lid: null, sid: null, srev: 0, sbase: null, sname: null, sapi: null, sby: null, sat: 0};
+function saveMeta(){ store.set(K_META, meta); }
+function loadMeta(){
+  const m = store.get(K_META) || {}, s = v => (typeof v === "string" ? v : null);
+  meta = {lid: s(m.lid), sid: s(m.sid), srev: Number.isInteger(m.srev) ? m.srev : 0, sbase: s(m.sbase), sname: s(m.sname), sapi: s(m.sapi),
+    sby: s(m.sby), sat: typeof m.sat === "number" ? m.sat : 0};
+}
+const canon = d => JSON.stringify(toFile(d));
+const hasContent = d => !!d && d.questions.some(q => q.text.trim());
+function setDraft(d, how){   // how.shared = the team quiz ({id, name, rev, by, updated}); how.lid = its entry in this browser
+  draft = ensureIds(d); sync.note = null;
+  const sh = how && how.shared;
+  meta = {lid: sh ? null : (how && how.lid) || null, sid: sh ? sh.id : null, srev: sh ? sh.rev : 0, sbase: sh ? dataOf(draft) : null,
+    sname: sh ? sh.name : null, sapi: sh ? API : null, sby: sh ? sh.by || null : null, sat: sh ? (sh.updated || 0) * 1000 : 0};
+  sync.state = sh ? "ok" : "idle";
+  saveMeta(); store.set(K_DRAFT, draft);
+  selQid = draft.questions.length ? draft.questions[0].id : null;
+  if (sh) startPull(); else stopPull();
+}
+function saveDraft(){
+  store.set(K_DRAFT, draft);
+  if (linked()) schedulePush(); else saveLocalCopy();
+  paintStatus();
+}
+function doSave(){ if (linked()) pushNow(); else saveLocalCopy(); paintStatus(); }   // Ctrl+S: everything saves itself anyway
+
+/* ---------- quizzes kept only in this browser (localStorage "quiz-saved": [{id, name, savedAt, quiz}], newest first) ---------- */
+function localList(){
+  const l = savedList(); let changed = false;
+  l.forEach(x => { if (!goodQid(x.id)){ x.id = newQid(); changed = true; } });
+  if (changed) writeSaved(l);
+  return l;
+}
+function saveLocalCopy(){
+  if (!draft || linked()) return true;
+  if (!meta.lid){ meta.lid = newQid(); saveMeta(); }
+  const l = localList().filter(x => x.id !== meta.lid);
+  // quiz: the export JSON (what older pages read); draft: the editor's own data, kept exactly (unfinished answers, ids)
+  l.unshift({id: meta.lid, name: cleanName(draft.title) || L("Untitled quiz", "Başlıksız quiz"), savedAt: Date.now(), quiz: toFile(draft), draft: JSON.parse(dataOf(draft))});
+  const ok = writeSaved(l);
+  if (!ok) notice = {kind: "err", text: L("This browser's storage is full or switched off: the quiz could not be kept here.", "Bu tarayıcının depolama alanı dolu ya da kapalı: quiz burada saklanamadı.")};
+  return ok;
+}
+function dropLocal(id){ writeSaved(localList().filter(x => x.id !== id)); }
+const localDraft = x => (x.draft && Array.isArray(x.draft.questions) ? cleanData(x.draft) : fromFile(x.quiz));
+
+/* ---------- team quizzes: sending and receiving changes ---------- */
+const PUSH_MS = 600, PULL_MS = 3000;
+const sync = {busy: false, timer: 0, pullTimer: 0, state: "idle", note: null, noteAt: 0, fails: 0, err: null, again: false};
+const dataOf = d => JSON.stringify({title: d.title, questions: d.questions});
+const linked = () => !!(meta && meta.sid && meta.sapi === API);
+const sDirty = () => linked() && !!draft && meta.sbase !== dataOf(draft);
+const shareName = () => cleanName(draft.title) || meta.sname || L("Untitled quiz", "Başlıksız quiz");
+const libOk = () => !!(serverInfo && (serverInfo.features || []).includes("library"));
+function libWhy(){   // why there are no team quizzes, or null
+  if (libOk()) return null;
+  if (!serverInfo) return L(`Can't reach the quiz server (${apiLabel()}). Quizzes are kept in this browser until it is back.`, `Quiz sunucusuna ulaşılamıyor (${apiLabel()}). Sunucu geri gelene kadar quizler bu tarayıcıda saklanır.`);
+  return L(`The quiz server is older than this page (version ${serverInfo.version || "?"}) and cannot keep team quizzes. Update it to 1.3 (server/README.md, "Updating the server"). Until then quizzes are kept in this browser.`,
+    `Quiz sunucusu bu sayfadan eski (sürüm ${serverInfo.version || "?"}) ve ekip quizlerini saklayamıyor. 1.3'e güncelle (server/README.md, "Updating the server"). O zamana kadar quizler bu tarayıcıda saklanır.`);
+}
+async function refreshHealth(){ try { serverInfo = await call("health", undefined, 5000); } catch (e){ serverInfo = null; } return serverInfo; }
+function cleanData(x){   // a draft from the server or this browser's list, made safe for the editor (whoever wrote it)
+  const o = x && typeof x === "object" ? x : {};
+  const qs = (Array.isArray(o.questions) ? o.questions : []).slice(0, 100).map(q => {
+    q = q && typeof q === "object" ? q : {};
+    const b = Object.assign(blank(["choice", "text", "number", "percent"].includes(q.type) ? q.type : "choice"), q);
+    b.type = ["choice", "text", "number", "percent"].includes(b.type) ? b.type : "choice";
+    ["text", "note", "answer", "unit", "tolerance", "low", "high"].forEach(k => { if (k in b) b[k] = str(b[k]); });
+    ["multi", "poll", "anonymous"].forEach(k => { if (k in b) b[k] = b[k] === true; });
+    if (b.type === "choice"){
+      b.options = Array.isArray(b.options) ? b.options.slice(0, 6).map(str) : ["", ""]; while (b.options.length < 2) b.options.push("");
+      if (!Number.isInteger(b.correct) || b.correct < 0 || b.correct >= b.options.length) b.correct = 0;
+      b.corrects = Array.isArray(b.corrects) ? b.corrects.filter(i => Number.isInteger(i) && i >= 0 && i < b.options.length) : [b.correct];
+    }
+    if (b.type === "text") b.accept = Array.isArray(b.accept) ? b.accept.map(str) : [];
+    return b;
+  });
+  return ensureIds({title: str(o.title).slice(0, 120), questions: qs});
+}
+function mergeDrafts(base, mine, theirs){   // three-way, question by question (by id)
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const ix = d => new Map(d.questions.map(q => [q.id, q]));
+  const B = ix(base), M = ix(mine), T = ix(theirs);
+  const keep = id => {
+    const m = M.get(id), t = T.get(id), b = B.get(id);
+    if (m && t) return b && same(m, b) ? t : m;            // changed here: mine; otherwise theirs
+    if (m) return !b ? m : same(m, b) ? null : m;           // deleted there (kept if I changed it); or new here
+    if (t) return !b ? t : same(t, b) ? null : t;           // deleted here (kept if they changed it); or new there
+    return null;
+  };
+  const ids = d => d.questions.map(q => q.id);
+  const moved = !same(ids(mine).filter(id => B.has(id)), ids(base).filter(id => M.has(id)));
+  const first = moved ? ids(mine) : ids(theirs), second = moved ? ids(theirs) : ids(mine);
+  const order = first.slice();
+  second.forEach((id, k) => {   // the other side's new questions go after the question before them there
+    if (order.includes(id)) return;
+    let at = 0;
+    for (let j = k - 1; j >= 0; j--){ const p = order.indexOf(second[j]); if (p >= 0){ at = p + 1; break; } }
+    order.splice(at, 0, id);
+  });
+  return {title: mine.title !== base.title ? mine.title : theirs.title, questions: order.map(keep).filter(Boolean)};
+}
+function schedulePush(ms){
+  if (ms === 0){ clearTimeout(sync.timer); sync.timer = 0; }
+  if (!sync.timer) sync.timer = setTimeout(() => { sync.timer = 0; push(); }, ms == null ? PUSH_MS : ms);
+}
+function pushNow(){ schedulePush(0); }
+async function push(){
+  if (!linked() || !draft) return;
+  if (sync.busy){ sync.again = true; return; }
+  if (!sDirty()){ if (sync.state === "saving"){ sync.state = "ok"; paintStatus(); } return; }
+  const sent = dataOf(draft), id = meta.sid;
+  sync.busy = true; sync.again = false; if (sync.state !== "offline") sync.state = "saving"; paintStatus();
+  try {
+    const r = await call("lib-save", {id, rev: meta.srev, name: shareName(), data: JSON.parse(sent), by: me()}, 15000);
+    if (meta.sid === id){ meta.srev = r.rev; meta.sbase = sent; meta.sname = r.name; meta.sby = r.by || null; meta.sat = r.updated * 1000; saveMeta(); }
+    sync.state = "ok"; sync.fails = 0;
+  } catch (e){
+    if (e.code === "conflict" && e.body && e.body.current && meta.sid === id){ sync.busy = false; takeRemote(e.body.current); sync.again = true; }
+    else if (e.code === "lib_not_found" && meta.sid === id){ sync.busy = false; lostShared(); return; }
+    else if (e.code === "bad_input" || e.code === "too_large"){ sync.state = "error"; sync.err = errText(e); }
+    else { sync.state = "offline"; sync.fails++; sync.busy = false; paintStatus(); schedulePush(Math.min(15000, 2000 * sync.fails)); return; }
+  }
+  sync.busy = false;
+  if (sync.again || sDirty()){ sync.again = false; if (sDirty() && sync.state !== "error") schedulePush(); }
+  paintStatus();
+}
+async function flush(){   // before leaving a team quiz: send what is still waiting (a merge may need a second send)
+  for (let tries = 0; tries < 3 && linked() && sDirty(); tries++){
+    for (let k = 0; k < 50 && sync.busy; k++) await new Promise(r => setTimeout(r, 100));
+    clearTimeout(sync.timer); sync.timer = 0;
+    await push();
+    if (sync.state === "offline" || sync.state === "error") break;
+  }
+  return !sDirty();
+}
+function takeRemote(cur){   // cur = {id, name, rev, by, updated, data}: a newer revision than meta.srev
+  if (!linked() || cur.id !== meta.sid || !(cur.rev > meta.srev)) return;
+  const theirs = cleanData(cur.data);
+  let base = null; try { base = meta.sbase ? cleanData(JSON.parse(meta.sbase)) : null; } catch (e) {}
+  const mine = draft, changedHere = meta.sbase !== dataOf(mine);
+  const next = changedHere && base ? mergeDrafts(base, mine, theirs) : theirs;
+  meta.srev = cur.rev; meta.sbase = dataOf(theirs); meta.sname = cur.name; meta.sby = cur.by || null; meta.sat = (cur.updated || 0) * 1000; saveMeta();
+  if (cur.by !== me() || !cur.by){ sync.note = cur.by || L("Someone", "Biri"); sync.noteAt = Date.now(); }
+  if (dataOf(next) !== dataOf(mine)){ draft = next; store.set(K_DRAFT, draft); redrawKeepFocus(); }
+  if (sDirty()) schedulePush();
+  paintStatus();
+}
+function lostShared(){   // the team quiz was deleted on the server: the copy here becomes a quiz of this browser
+  const n = meta.sname || shareName();
+  meta = {lid: null, sid: null, srev: 0, sbase: null, sname: null, sapi: null, sby: null, sat: 0}; saveMeta(); stopPull();
+  sync.state = "idle"; saveLocalCopy();
+  notice = {kind: "warn", text: L(`“${n}” was deleted from the server by someone. Your copy is kept in this browser.`, `“${n}” biri tarafından sunucudan silindi. Kopyan bu tarayıcıda saklanıyor.`),
+    action: libOk() ? {label: L("Save to team again", "Tekrar ekibe kaydet"), run: toTeam} : null};
+  if (screenKey === "editor" && view === "studio") go("local", true);
+}
+function stopPull(){ clearTimeout(sync.pullTimer); sync.pullTimer = 0; }
+function startPull(ms){ stopPull(); sync.pullTimer = setTimeout(pull, ms == null ? PULL_MS : ms); }
+async function pull(){
+  stopPull();
+  if (screenKey !== "editor" || view !== "studio" || !linked()) return;
+  if (!document.hidden && !sync.busy){
+    const id = meta.sid;
+    try {
+      const r = await call("lib-get", {id, rev: meta.srev}, 8000);
+      if (!r.same && meta.sid === id && !sync.busy) takeRemote(r);
+      if (sync.state === "offline"){ sync.state = "ok"; sync.fails = 0; if (sDirty()) pushNow(); paintStatus(); }
+    } catch (e){
+      if (e.code === "lib_not_found" && meta.sid === id) return lostShared();
+      if (e instanceof ApiError && e.retry && sync.state !== "offline"){ sync.state = "offline"; paintStatus(); }
     }
   }
-  if (pendingEdit != null){ const data = pendingEdit; pendingEdit = null; await takeEditLink(data); }
-  const want = params.get("quiz");
-  if (want){
-    params.delete("quiz"); history.replaceState(null, "", pageURL({host: "1"}) + location.hash);   // a reload stays on the editor
-    drawEditor();
-    await openShared(want);
-  } else drawEditor();
-  if (linked()){ if (sDirty()) pushNow(); startPull(0); }
-  else { try { if (!libOk()) serverInfo = await call("health", undefined, 6000); } catch (e) {} autoShared(); }
+  if (screenKey === "editor" && view === "studio" && linked()) startPull();
 }
-function drawEditor(){
-  if (screenKey !== "editor") return;
-  const errs = edErrors || {};
-  const srv = h("p", {class: "help"});
-  const msg = hostMsg ? h("p", {class: "msg", role: "status", text: hostMsg}) : null; hostMsg = null;
-  const offer = linkOffer ? h("div", {class: "msg row", id: "linkoffer", role: "status"},
-    h("span", {class: "grow", text: L(`Loaded “${cleanName(draft.title) || L("untitled", "başlıksız")}” from the edit link. Save it in this browser?`, `“${cleanName(draft.title) || "başlıksız"}” düzenleme linkinden yüklendi. Bu tarayıcıya kaydedilsin mi?`)}),
-    h("button", {class: "btn small", type: "button", id: "offersave", text: L("Save it", "Kaydet"), onclick: () => { linkOffer = false; const o = $("linkoffer"); if (o) o.remove(); doSave(false); }}),
-    h("button", {class: "btn ghost small", type: "button", text: L("Not now", "Şimdi değil"), onclick: () => { linkOffer = false; const o = $("linkoffer"); if (o) o.remove(); }})) : null;
-  const fileIn = h("input", {type: "file", accept: ".json,application/json", hidden: true});
-  fileIn.addEventListener("change", () => {
-    const f = fileIn.files && fileIn.files[0]; if (!f) return;
-    const rd = new FileReader();
-    rd.onload = () => {
-      try {
-        const d = fromFile(JSON.parse(String(rd.result)));
-        if (draft.questions.some(q => q.text.trim()) && !confirm(L("Replace the current questions with the imported quiz?", "Mevcut sorular içe aktarılan quizle değiştirilsin mi?"))) return;
-        setDraft(d, {}); drawEditor();
-      } catch (e){ alert(L("Could not import: ", "İçe aktarılamadı: ") + (e && e.message || e)); }
-    };
-    rd.readAsText(f);
-    fileIn.value = "";
-  });
-  const title = h("input", {class: "field", id: "qtitle", maxlength: 120, value: draft.title, placeholder: L("e.g. Calculating Love quiz", "ör. Calculating Love quizi")});
-  title.addEventListener("input", () => { draft.title = title.value; saveDraft(); });
-  const fileBar = h("div", {class: "card filebar"},
-    h("div", {class: "row"},
-      h("button", {class: "btn small", type: "button", id: "save", title: L("Save (Ctrl+S)", "Kaydet (Ctrl+S)"), text: L("Save", "Kaydet"), onclick: () => doSave(false)}),
-      h("button", {class: "btn ghost small", type: "button", id: "saveas", text: L("Save as…", "Farklı kaydet…"), onclick: () => doSave(true)}),
-      h("button", {class: "btn ghost small", type: "button", id: "openlist", text: openLabel(), onclick: openList}),
-      h("button", {class: "btn small", type: "button", id: "share", text: L("☁ Save on server", "☁ Sunucuya kaydet"), title: L("Share this quiz with your team: every change is saved on the quiz server", "Bu quizi ekibinle paylaş: her değişiklik quiz sunucusuna kaydedilir"), onclick: () => shareNew(false)}),
-      h("button", {class: "btn ghost small", type: "button", id: "sharelink", hidden: true, text: L("Share link", "Paylaşım linki"), onclick: () => showLink("share", shareURL(meta.sid), meta.sname)}),
-      h("button", {class: "btn ghost small", type: "button", id: "unshare", hidden: true, text: L("Disconnect", "Bağlantıyı kes"), title: L("Keep a copy only in this browser; stop sending changes to the server", "Yalnızca bu tarayıcıda bir kopya tut; değişiklikleri sunucuya göndermeyi bırak"), onclick: unshare}),
-      h("span", {class: "grow"}),
-      h("button", {class: "btn ghost small", type: "button", id: "editlink", text: L("Copy edit link", "Düzenleme linkini kopyala"), onclick: () => copyEditLink()}),
-      h("button", {class: "btn ghost small", type: "button", id: "demolink", text: L("Copy demo link", "Deneme linkini kopyala"), onclick: () => copyDemoLink($("filestate"))})),
-    h("p", {class: "help", id: "filestate", "aria-live": "polite"}));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || screenKey !== "editor") return;
+  if (view === "studio" && linked()) startPull(0);
+  if (view === "library") refreshLibrary();
+});
+window.addEventListener("pagehide", () => { if (sDirty() && navigator.sendBeacon){   // a last save when the tab closes (text/plain: no preflight)
+  try { navigator.sendBeacon(API + "/api/lib-save", new Blob([JSON.stringify({id: meta.sid, rev: meta.srev, name: shareName(), data: JSON.parse(dataOf(draft)), by: me()})], {type: "text/plain;charset=UTF-8"})); } catch (e) {}
+} });
+const shareURL = id => { const u = pageBase(); u.searchParams.set("host", "1"); u.searchParams.set("quiz", id);
+  if (PARAM_API && PARAM_API !== DEFAULT_API) u.searchParams.set("api", PARAM_API); return u.href; };
 
-  const cards = draft.questions.map((q, i) => questionCard(q, i, errs[i]));
-  const startBtn = h("button", {class: "btn", type: "button", id: "openroom", text: L("Open a room with this quiz", "Bu quizle oda aç")});
-  const startErr = h("p", {class: "err", role: "alert"});
-  startBtn.addEventListener("click", async () => {
-    edErrors = validate(draft);
-    if (Object.keys(edErrors).length){ drawEditor(); const first = document.querySelector(".qerr"); if (first) first.scrollIntoView({block: "center"});
-      const e2 = document.querySelector("#starterr"); if (e2) e2.textContent = L("Fix the marked questions first.", "Önce işaretli soruları düzelt."); return; }
-    edErrors = null; startBtn.disabled = true; startErr.textContent = "";
-    const file = toFile(draft), need = needs(file);
-    if (need.length){   // a 1.0 server would reject these questions or score them wrongly: check before opening a room
-      try { serverInfo = await call("health", undefined, 6000); } catch (e){ startErr.textContent = errText(e); startBtn.disabled = false; return; }
-      const missing = need.filter(f => !(serverInfo.features || []).includes(f));
-      if (missing.length){ startErr.textContent = tooOld(missing); startBtn.disabled = false; return; }
-    }
-    try {
-      const r = await call("create", {quiz: file}, 15000);
-      H = {api: API, room: r.room, key: r.key}; store.set(K_HOST, H);
-      hst = r.state; hv = r.state.v; screenKey = null;
-      render(); startHost();
-    } catch (e){ startErr.textContent = errText(e); startBtn.disabled = false; }
-  });
-  startErr.id = "starterr";
-  const addBar = h("div", {class: "row"}, h("span", {class: "muted", text: L("Add:", "Ekle:")}),
-    ["choice", "text", "number", "percent"].map(t => h("button", {class: "btn ghost small", type: "button", "data-add": t, text: "+ " + TYPE_NAMES()[t],
-      onclick: () => { draft.questions.push(blank(t)); saveDraft(); drawEditor(); const c = document.querySelectorAll(".qcard"); const last = c[c.length - 1]; if (last){ last.scrollIntoView({block: "center"}); const ta = last.querySelector("textarea"); if (ta) ta.focus(); } }})));
-  $("app").replaceChildren(h("div", {class: "ed"},
-    h("div", {class: "row"}, h("h1", {class: "grow", text: L("Quiz editor", "Quiz editörü")}),
-      h("a", {class: "linkish", href: pageURL({}), onclick: () => sess.del(K_ROLE), text: L("Join as a player instead", "Oyuncu olarak katıl")})),
-    msg, offer, fileBar,
-    h("p", {class: "muted", text: L("Questions are saved in this browser, and on the quiz server for the whole team once the quiz is shared (☁). Open a room to show a QR code; players join on their phones. No timers: you reveal each answer when you are ready.",
-      "Sorular bu tarayıcıda, quiz paylaşılınca (☁) da tüm ekip için quiz sunucusunda saklanır. Oda açınca bir QR kod çıkar; oyuncular telefonlarından katılır. Süre yok: her cevabı hazır olduğunda sen gösterirsin.")}),
-    srv,
-    h("div", {class: "row"},
-      h("button", {class: "btn ghost small", type: "button", id: "loadcl", text: L("Load “Calculating Love”", "“Calculating Love”ı yükle"), onclick: async () => {
-        let d;
-        try { d = await loadShipped("calculating-love"); } catch (e){ hostMsg = L("Could not load the quiz: ", "Quiz yüklenemedi: ") + e.message; drawEditor(); return; }
-        if (unsaved() && !(await ask(L("Replace the quiz in the editor with “Calculating Love”? It has unsaved changes, which will be lost.", "Editördeki quiz “Calculating Love” ile değiştirilsin mi? Editördekinde kaydedilmemiş değişiklikler var; kaybolacaklar."), L("Replace", "Değiştir"), true))) return;
-        setDraft(d, {shipped: true}); drawEditor(); }}),
-      h("button", {class: "btn ghost small", type: "button", id: "loadsample", text: L("Load the sample quiz", "Örnek quizi yükle"), onclick: async () => {
-        if (draft.questions.some(q => q.text.trim()) && !confirm(L("Replace the current questions with the sample?", "Mevcut sorular örnekle değiştirilsin mi?"))) return;
-        try { setDraft(await loadSample(), {shipped: true}); drawEditor(); } catch (e){ alert(L("Could not load the sample: ", "Örnek yüklenemedi: ") + e.message); } }}),
-      h("button", {class: "btn ghost small", type: "button", id: "import", text: L("Import JSON…", "JSON içe aktar…"), onclick: () => fileIn.click()}),
-      h("button", {class: "btn ghost small", type: "button", id: "export", text: L("Export JSON", "JSON dışa aktar"), onclick: exportDraft}),
-      h("button", {class: "btn ghost small", type: "button", text: L("Check server", "Sunucuyu kontrol et"), onclick: () => checkServer(srv)}),
-      fileIn),
-    h("div", null, h("label", {class: "lbl", for: "qtitle", text: L("Quiz title (optional)", "Quiz başlığı (isteğe bağlı)")}), title),
-    errs.all ? h("p", {class: "qerr", text: errs.all.join(" ")}) : null,
-    cards, addBar,
-    h("div", {class: "sticky row"}, startBtn, h("span", {class: "muted", text: L(`${draft.questions.length} questions`, `${draft.questions.length} soru`)}), startErr)));
-  paintFile();
-  checkServer(srv);
+/* ---------- moving between screens: the address says where we are (back/forward work) ---------- */
+function go(where, replace){   // "library" | "local" | a team quiz id
+  const url = where === "library" ? pageURL({host: "1"}) : pageURL({host: "1", quiz: where});
+  if (location.pathname + location.search !== url) history[replace ? "replaceState" : "pushState"](null, "", url);
+  return route();
 }
-function exportDraft(){
-  const blob = new Blob([JSON.stringify(toFile(draft), null, 2) + "\n"], {type: "application/json"});
-  const a = h("a", {href: URL.createObjectURL(blob), download: (draft.title.trim() || "quiz").replace(/[^\w\-çğıöşüÇĞİÖŞÜ ]+/g, "").trim().replace(/\s+/g, "-") + ".json"});
+window.addEventListener("popstate", () => { if (role === "host" && !H && screenKey === "editor") route(); });
+async function route(){
+  if (H) return;   // a room is open: its screens own the page
+  stopLoop(); screenKey = "editor"; screenUpdate = null; closeMenu();
+  const q = new URLSearchParams(location.search).get("quiz");
+  if (!q){ if (view !== "library" && view !== null && linked()) await flush(); return showLibrary(); }
+  if (q === "local"){ if (!draft || linked()) return go("library", true); view = "studio"; stopPull(); return drawStudio(); }
+  return openTeamQuiz(q);
+}
+async function renderEditor(){   // called when the host has no room (start, a room ended, the language changed)
+  stopLoop(); screenKey = "editor"; screenUpdate = null;
+  if (hostMsg){ notice = {kind: "warn", text: hostMsg}; hostMsg = null; }
+  if (!draft){
+    const d = store.get(K_DRAFT);
+    if (d && Array.isArray(d.questions)){
+      const om = store.get(K_META) || {};
+      draft = ensureIds(cleanData(d)); loadMeta();
+      if (!linked() && !meta.lid && hasContent(draft)){   // a draft from before the studio: keep it in this browser's list
+        const same = typeof om.name === "string" ? localList().find(x => x.name === om.name) : null;
+        if (same){ meta.lid = same.id; saveMeta(); saveLocalCopy(); }
+        else if (!(om.shipped && om.base === canon(draft))) saveLocalCopy();   // (an untouched shipped quiz is not worth keeping)
+      }
+    }
+  }
+  if (!serverInfo){ $("app").replaceChildren(h("div", {class: "lib"}, h("p", {class: "muted", text: L("Loading…", "Yükleniyor…")}))); await refreshHealth(); }
+  if (pendingEdit != null){ const data = pendingEdit; pendingEdit = null; if (await takeEditLink(data)) return go("local", true); }
+  return route();
+}
+const drawEditor = () => (view === "studio" ? drawStudio() : drawLibrary());
+async function openTeamQuiz(id){
+  if (linked() && meta.sid === id && draft){
+    view = "studio"; drawStudio(); if (sDirty()) pushNow(); startPull(0); return;
+  }
+  view = "studio-loading";
+  $("app").replaceChildren(h("div", {class: "lib"}, h("p", {class: "muted", text: L("Opening the quiz…", "Quiz açılıyor…")})));
+  if (!libOk()) await refreshHealth();
+  let r;
+  try { r = await call("lib-get", {id}, 10000); }
+  catch (e){
+    notice = {kind: "err", text: e.code === "lib_not_found" ? L("That quiz is not on the server (someone may have deleted it).", "O quiz sunucuda yok (biri silmiş olabilir).")
+      : L("Could not open the quiz: ", "Quiz açılamadı: ") + errText(e)};
+    return go("library", true);
+  }
+  if (!(await leaveDraft())) return;
+  setDraft(cleanData(r.data), {shared: r});
+  view = "studio"; drawStudio(); window.scrollTo(0, 0);
+}
+async function leaveDraft(){   // before another quiz replaces the draft: nothing may be lost
+  if (linked() && !(await flush())){
+    const id = newQid();
+    const l = localList(); l.unshift({id, name: shareName() + L(" (unsent changes)", " (gönderilemeyen değişiklikler)"), savedAt: Date.now(), quiz: toFile(draft), draft: JSON.parse(dataOf(draft))}); writeSaved(l);
+    notice = {kind: "warn", text: L("Some changes could not reach the server; they are kept in this browser's list.", "Bazı değişiklikler sunucuya ulaşamadı; bu tarayıcının listesinde saklanıyor.")};
+  } else if (!linked()) saveLocalCopy();
+  return true;
+}
+
+/* ---------- small UI pieces ---------- */
+function ico(name){   // stroke icons (16px), drawn here so the page needs no icon font
+  const P = {back: "M15 18l-6-6 6-6", plus: "M12 5v14M5 12h14", play: "M7 5l12 7-12 7z", share: "M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v14",
+    chev: "M6 9l6 6 6-6", up: "M12 19V5M5 12l7-7 7 7", down: "M12 5v14M19 12l-7 7-7-7", copy: "M9 9h11v11H9zM5 15V4h11", trash: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14",
+    search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5", user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+    upload: "M12 16V4M7 9l5-5 5 5M4 20h16", more: "M5 12h.01M12 12h.01M19 12h.01", link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+    next: "M9 18l6-6-6-6", cloud: "M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9z", laptop: "M4 6h16v10H4zM2 20h20"};
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", P[name] || ""); s.append(p);
+  return s;
+}
+const btn = (cls, text, onclick, extra) => h("button", Object.assign({class: "sbtn " + cls, type: "button", onclick}, extra || {}), extra && extra.icon ? ico(extra.icon) : null, text ? h("span", {text}) : null);
+function iconBtn(icon, label, onclick, extra){ return h("button", Object.assign({class: "ibtn2", type: "button", title: label, "aria-label": label, onclick}, extra || {}), ico(icon)); }
+let menuEl = null;
+function closeMenu(){ if (menuEl){ menuEl.remove(); menuEl = null; document.removeEventListener("pointerdown", menuAway, true); document.removeEventListener("keydown", menuKey, true); } }
+function menuAway(ev){ if (menuEl && !menuEl.contains(ev.target) && !(menuEl._anchor && menuEl._anchor.contains(ev.target))) closeMenu(); }
+function menuKey(ev){ if (ev.key === "Escape"){ ev.stopPropagation(); const a = menuEl && menuEl._anchor; closeMenu(); if (a) a.focus(); } }
+function openMenu(anchor, items, id){   // items: [{label, icon, run, danger, sep}]
+  const wasOpen = menuEl && menuEl._anchor === anchor;
+  closeMenu(); if (wasOpen) return;
+  const m = h("div", {class: "smenu", role: "menu", id: id || null});
+  items.forEach(it => {
+    if (!it) return;
+    if (it.sep){ m.append(h("div", {class: "msep"})); return; }
+    m.append(h("button", {type: "button", role: "menuitem", class: it.danger ? "danger" : null, "data-m": it.key || null, disabled: it.disabled || null,
+      onclick: () => { closeMenu(); it.run(); }}, it.icon ? ico(it.icon) : null, h("span", {text: it.label})));
+  });
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect(), w = m.offsetWidth;
+  m.style.top = Math.min(window.innerHeight - m.offsetHeight - 8, r.bottom + 6) + "px";
+  m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + "px";
+  m._anchor = anchor; menuEl = m;
+  document.addEventListener("pointerdown", menuAway, true); document.addEventListener("keydown", menuKey, true);
+  const f = m.querySelector("button:not([disabled])"); if (f) f.focus();
+}
+function noticeBox(){
+  if (!notice) return null;
+  const n = notice;
+  const el = h("div", {class: "snotice " + (n.kind || "info"), id: "notice", role: n.kind === "err" ? "alert" : "status"},
+    h("span", {class: "grow", text: n.text}),
+    n.action ? btn("plain small", n.action.label, () => { notice = null; n.action.run(); }, {id: "noticeact"}) : null,
+    iconBtn("plus", L("Dismiss", "Kapat"), () => { notice = null; el.remove(); }, {class: "ibtn2 x"}));
+  notice = null;   // shown once
+  return el;
+}
+function pageHead(title, desc, right, crumb){
+  return h("div", {class: "phead"},
+    h("div", {class: "phead-l"}, crumb || null, typeof title === "string" ? h("h1", {class: "ptitle", text: title}) : title, desc ? (typeof desc === "string" ? h("p", {class: "pdesc", text: desc}) : desc) : null),
+    h("div", {class: "phead-r"}, right));
+}
+function meChip(){
+  const n = me();
+  return h("button", {class: "chipbtn" + (n ? "" : " empty"), type: "button", id: "mechip", title: L("Your name, shown to the team", "Ekibe görünen adın"),
+    onclick: async () => { if (await askMe()) drawEditor(); }}, ico("user"), h("span", {text: n || L("Add your name", "Adını ekle")}));
+}
+function fileInput(onfile){
+  const f = h("input", {type: "file", accept: ".json,application/json", hidden: true});
+  f.addEventListener("change", () => {
+    const x = f.files && f.files[0]; if (!x) return;
+    const rd = new FileReader();
+    rd.onload = () => { let d; try { d = fromFile(JSON.parse(String(rd.result))); } catch (e){ notice = {kind: "err", text: L("Could not import: ", "İçe aktarılamadı: ") + (e && e.message || e)}; drawEditor(); return; } onfile(d); };
+    rd.readAsText(x); f.value = "";
+  });
+  return f;
+}
+
+/* ====================================================================== the library */
+let libState = {items: null, err: null, at: 0}, libSearch = "", libTimer = 0;
+async function loadLibrary(){
+  if (!libOk()) await refreshHealth();
+  if (!libOk()){ libState = {items: null, err: null, at: 0}; return; }
+  try { const r = await call("lib-list", {}, 8000); libState = {items: r.quizzes || [], err: null, at: Date.now()}; }
+  catch (e){ libState = {items: libState.items, err: e, at: libState.at}; }
+}
+async function refreshLibrary(){ await loadLibrary(); if (screenKey === "editor" && view === "library") drawLibraryBody(); }
+async function showLibrary(){
+  view = "library"; stopPull();
+  drawLibrary();
+  await loadLibrary();
+  if (screenKey === "editor" && view === "library") drawLibraryBody();
+  clearInterval(libTimer);
+  libTimer = setInterval(() => { if (screenKey !== "editor" || view !== "library"){ clearInterval(libTimer); return; } if (!document.hidden) refreshLibrary(); }, 15000);
+}
+function drawLibrary(){
+  if (screenKey !== "editor" || view !== "library") return;
+  closeMenu();
+  const imp = fileInput(d => createQuiz(d, cleanName(d.title) || L("Imported quiz", "İçe aktarılan quiz")));
+  const search = h("input", {class: "sinput search", id: "libsearch", type: "search", value: libSearch, placeholder: L("Search quizzes…", "Quiz ara…"), "aria-label": L("Search quizzes", "Quiz ara"), autocomplete: "off"});
+  search.addEventListener("input", () => { libSearch = search.value; drawLibraryBody(); });
+  $("app").replaceChildren(h("div", {class: "lib studio-ui"},
+    pageHead(L("Quizzes", "Quizler"), L("The team's quizzes live on the quiz server: open one to carry on where someone left off, or start a new one. Everything saves by itself.",
+      "Ekibin quizleri quiz sunucusunda durur: birini açıp kaldığı yerden devam et ya da yenisini başlat. Her şey kendiliğinden kaydedilir."),
+      [me() ? meChip() : null, btn("plain", L("Import JSON", "JSON içe aktar"), () => imp.click(), {id: "import", icon: "upload"}), btn("primary", L("New quiz", "Yeni quiz"), newQuizDialog, {id: "newquiz", icon: "plus"}), imp]),
+    noticeBox(),
+    me() ? null : nameBanner(),
+    h("div", {class: "scard controls"},
+      h("label", {class: "ctl-l", for: "libsearch", text: L("Search", "Ara")}), search,
+      h("span", {class: "grow"}),
+      h("span", {class: "schip", id: "libstate"}),
+      iconBtn("refresh", L("Refresh", "Yenile"), () => refreshLibrary(), {id: "librefresh"})),
+    h("div", {id: "libbody", class: "libbody"})));
+  drawLibraryBody();
+}
+function nameBanner(){
+  const f = h("input", {class: "sinput", id: "mename", maxlength: 30, placeholder: L("e.g. Emir", "ör. Emir"), autocomplete: "name", "aria-label": L("Your name", "Adın")});
+  const form = h("form", {class: "snotice info namebar", id: "namebar"},
+    h("span", {class: "grow", text: L("What's your name? Your teammates will see who changed a quiz last.", "Adın ne? Ekip arkadaşların bir quizi en son kimin değiştirdiğini görür.")}),
+    f, h("button", {class: "sbtn primary small", type: "submit", text: L("Save", "Kaydet")}));
+  form.addEventListener("submit", ev => { ev.preventDefault(); const n = cleanName(f.value).slice(0, 30); if (!n){ f.focus(); return; } store.set(K_ME, n); drawLibrary(); });
+  return form;
+}
+function drawLibraryBody(){
+  const body = $("libbody"); if (!body) return;
+  const st = $("libstate");
+  const why = libWhy();
+  if (st){
+    st.className = "schip " + (why ? "err" : libState.err ? "stale" : libState.items ? "" : "busy");
+    st.textContent = why ? L("No team server", "Ekip sunucusu yok") : libState.err ? L("Offline · showing the last list", "Çevrimdışı · son liste gösteriliyor")
+      : libState.items ? L(`Quiz server · updated ${new Date(libState.at).toLocaleTimeString(isTR() ? "tr-TR" : "en-GB", {hour: "2-digit", minute: "2-digit"})}`, `Quiz sunucusu · ${new Date(libState.at).toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"})} güncellendi`)
+      : L("Loading…", "Yükleniyor…");
+  }
+  const q = libSearch.trim().toLocaleLowerCase(isTR() ? "tr" : "en");
+  const hit = name => !q || name.toLocaleLowerCase(isTR() ? "tr" : "en").includes(q);
+  const team = (libState.items || []).filter(x => hit(x.name));
+  const local = localList().filter(x => hit(x.name));
+  // team quizzes
+  let teamBody;
+  if (why) teamBody = h("div", {class: "empty"}, h("b", {text: L("Team quizzes are not available", "Ekip quizleri kullanılamıyor")}), h("p", {text: why}),
+    btn("plain small", L("Try again", "Tekrar dene"), async () => { await refreshHealth(); refreshLibrary(); drawLibrary(); }, {icon: "refresh"}));
+  else if (!libState.items) teamBody = h("div", {class: "empty"}, h("p", {class: "muted", text: libState.err ? errText(libState.err) : L("Loading the team's quizzes…", "Ekibin quizleri yükleniyor…")}));
+  else if (!libState.items.length) teamBody = h("div", {class: "empty"},
+    h("b", {text: L("No team quizzes yet", "Henüz ekip quizi yok")}),
+    h("p", {text: L("Create the first one: everyone who opens this page will see it and can edit it.", "İlkini oluştur: bu sayfayı açan herkes onu görür ve düzenleyebilir.")}),
+    h("div", {class: "row"}, btn("primary small", L("New quiz", "Yeni quiz"), newQuizDialog, {icon: "plus"}),
+      btn("plain small", L("Start from “Calculating Love”", "“Calculating Love” ile başla"), async () => { try { const d = await loadShipped("calculating-love"); createQuiz(d, d.title); } catch (e){ notice = {kind: "err", text: e.message}; drawLibrary(); } }, {id: "seedcl"})));
+  else if (!team.length) teamBody = h("div", {class: "empty"}, h("p", {class: "muted", text: L("No team quiz matches the search.", "Aramayla eşleşen ekip quizi yok.")}));
+  else teamBody = h("table", {class: "stable", id: "teamtable"},
+    h("thead", null, h("tr", null, h("th", {text: L("Quiz", "Quiz")}), h("th", {class: "hide-s", text: L("Last change", "Son değişiklik")}), h("th", {class: "acts", text: ""}))),
+    h("tbody", null, team.map(teamRow)));
+  const parts = [h("section", {class: "scard", id: "teamcard"},
+    h("div", {class: "scard-head"}, h("h2", {class: "scard-title"}, ico("cloud"), h("span", {text: L("Team quizzes", "Ekip quizleri")})),
+      libState.items && libState.items.length ? h("span", {class: "pill", text: String(libState.items.length)}) : null,
+      h("span", {class: "grow"}), h("span", {class: "csub hide-s", text: L("Everyone sees and edits these", "Herkes görür ve düzenler")})),
+    teamBody)];
+  if (localList().length) parts.push(h("section", {class: "scard", id: "localcard"},
+    h("div", {class: "scard-head"}, h("h2", {class: "scard-title"}, ico("laptop"), h("span", {text: L("Only in this browser", "Yalnızca bu tarayıcıda")})),
+      h("span", {class: "pill gray", text: String(localList().length)}), h("span", {class: "grow"}),
+      h("span", {class: "csub hide-s", text: libOk() ? L("Move them to the team to share them", "Paylaşmak için ekibe taşı") : L("Kept in this browser's storage", "Bu tarayıcının deposunda saklanır")})),
+    local.length ? h("table", {class: "stable", id: "localtable"}, h("tbody", null, local.map(localRow)))
+      : h("div", {class: "empty"}, h("p", {class: "muted", text: L("No quiz in this browser matches the search.", "Aramayla eşleşen yerel quiz yok.")}))));
+  body.replaceChildren(...parts);
+}
+function teamRow(x){
+  const open = () => go(x.id);
+  const here = linked() && meta.sid === x.id;
+  const more = iconBtn("more", L("More", "Daha fazla"), ev => openMenu(ev.currentTarget, [
+    {label: L("Copy share link", "Paylaşım linkini kopyala"), icon: "link", key: "link", run: () => showLink("share", shareURL(x.id), x.name)},
+    {label: L("Duplicate", "Kopyasını oluştur"), icon: "copy", key: "dup", run: () => duplicateTeam(x)},
+    {label: L("Download JSON", "JSON indir"), icon: "down", key: "json", run: async () => { try { const r = await call("lib-get", {id: x.id}); downloadQuiz(cleanData(r.data)); } catch (e){ notice = {kind: "err", text: errText(e)}; drawLibrary(); } }},
+    {sep: true},
+    {label: L("Delete for everyone…", "Herkes için sil…"), icon: "trash", key: "del", danger: true, run: () => deleteTeam(x)}]), {"data-s": "more"});
+  const tr = h("tr", {class: "clickrow" + (here ? " here" : ""), "data-id": x.id},
+    h("td", null, h("div", {class: "cellname"}, h("b", {class: "sname", text: x.name}),
+      h("span", {class: "muted small", text: L(`${x.count} question${x.count === 1 ? "" : "s"}`, `${x.count} soru`)}, h("span", {class: "show-s", text: " · " + (x.by || "—") + " · " + relTime(x.updated * 1000)}),
+        here ? h("b", {class: "openmark", text: L(" · open in this tab", " · bu sekmede açık")}) : null))),
+    h("td", {class: "hide-s"}, h("div", {class: "cellname"}, h("span", {text: x.by || L("Someone", "Biri")}), h("span", {class: "muted small", text: relTime(x.updated * 1000)}))),
+    h("td", {class: "acts"}, h("div", {class: "rowacts"},
+      btn("plain small", L("Edit", "Düzenle"), open, {"data-s": "open"}),
+      btn("plain small", L("Start", "Başlat"), ev => playTeam(x, ev.currentTarget), {icon: "play", "data-s": "play", title: L("Open a room with this quiz", "Bu quizle oda aç")}),
+      more)));
+  tr.addEventListener("click", ev => { if (!ev.target.closest("button")) open(); });
+  return tr;
+}
+function localRow(x){
+  const more = iconBtn("more", L("More", "Daha fazla"), ev => openMenu(ev.currentTarget, [
+    {label: L("Download JSON", "JSON indir"), icon: "down", key: "json", run: () => downloadQuiz(localDraft(x))},
+    {sep: true},
+    {label: L("Delete from this browser…", "Bu tarayıcıdan sil…"), icon: "trash", key: "del", danger: true, run: async () => {
+      if (!(await ask(L(`Delete “${x.name}” from this browser? This cannot be undone.`, `“${x.name}” bu tarayıcıdan silinsin mi? Geri alınamaz.`), L("Delete", "Sil"), true))) return;
+      dropLocal(x.id); if (!linked() && meta.lid === x.id){ meta.lid = null; saveMeta(); draft = null; store.del(K_DRAFT); } drawLibraryBody(); }}]), {"data-s": "more"});
+  const open = () => openLocal(x);
+  const tr = h("tr", {class: "clickrow", "data-lid": x.id},
+    h("td", null, h("div", {class: "cellname"}, h("b", {class: "sname", text: x.name}),
+      h("span", {class: "muted small", text: L(`${(x.quiz.questions || []).length} question${(x.quiz.questions || []).length === 1 ? "" : "s"} · saved ${relTime(x.savedAt)}`, `${(x.quiz.questions || []).length} soru · ${relTime(x.savedAt)} kaydedildi`)}))),
+    h("td", {class: "acts"}, h("div", {class: "rowacts"},
+      libOk() ? btn("plain small", L("Move to team", "Ekibe taşı"), () => moveToTeam(x), {icon: "cloud", "data-s": "toteam"}) : null,
+      btn("plain small", L("Edit", "Düzenle"), open, {"data-s": "open"}),
+      more)));
+  tr.addEventListener("click", ev => { if (!ev.target.closest("button")) open(); });
+  return tr;
+}
+function downloadQuiz(d){
+  const blob = new Blob([JSON.stringify(toFile(d), null, 2) + "\n"], {type: "application/json"});
+  const a = h("a", {href: URL.createObjectURL(blob), download: (cleanName(d.title) || "quiz").replace(/[^\w\-çğıöşüÇĞİÖŞÜ ]+/g, "").trim().replace(/\s+/g, "-") + ".json"});
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-function questionCard(q, i, errs){
-  const n = draft.questions.length;
-  const set = (k, v) => { q[k] = v; saveDraft(); };
-  const sel = h("select", {"aria-label": L("Question type", "Soru türü")},
-    Object.entries(TYPE_NAMES()).map(([t, name]) => h("option", {value: t, selected: q.type === t, text: name})));
-  sel.addEventListener("change", () => {
-    const b = blank(sel.value); b.id = q.id; b.text = q.text; b.note = q.note; b.anonymous = !!q.anonymous;
-    draft.questions[i] = b; saveDraft(); drawEditor();
+async function createQuiz(d, name){   // a new quiz (blank, template or import): on the team server when there is one, else here
+  d = ensureIds(JSON.parse(JSON.stringify(d)));
+  d.title = cleanName(name) || cleanName(d.title) || L("Untitled quiz", "Başlıksız quiz");
+  if (!(await leaveDraft())) return;
+  if (!libOk()) await refreshHealth();
+  if (libOk()){
+    try {
+      const r = await call("lib-save", {name: d.title, data: d, by: me()}, 15000);
+      setDraft(d, {shared: r}); return go(r.id);
+    } catch (e){ notice = {kind: "warn", text: L("Could not save it on the server (", "Sunucuya kaydedilemedi (") + errText(e) + L("): it is kept in this browser for now.", "): şimdilik bu tarayıcıda saklanıyor.")}; }
+  }
+  setDraft(d, {}); saveLocalCopy(); return go("local");
+}
+async function openLocal(x){
+  if (!(await leaveDraft())) return;
+  let d; try { d = localDraft(x); } catch (e){ notice = {kind: "err", text: L("This quiz cannot be read.", "Bu quiz okunamıyor.")}; return drawLibrary(); }
+  setDraft(d, {lid: x.id}); go("local");
+}
+async function moveToTeam(x){   // a quiz of this browser becomes a team quiz (and leaves this browser's list)
+  let d; try { d = ensureIds(localDraft(x)); } catch (e){ return; }
+  try {
+    const r = await call("lib-save", {name: cleanName(d.title) || x.name, data: d, by: me()}, 15000);
+    dropLocal(x.id);
+    if (!linked() && meta.lid === x.id) setDraft(d, {shared: r});
+    notice = {kind: "info", text: L(`“${r.name}” is now a team quiz.`, `“${r.name}” artık bir ekip quizi.`), action: {label: L("Open", "Aç"), run: () => go(r.id)}};
+    await refreshLibrary(); drawLibrary();
+  } catch (e){ notice = {kind: "err", text: errText(e)}; drawLibrary(); }
+}
+async function toTeam(){   // the open local quiz becomes a team quiz
+  if (!draft || linked()) return;
+  if (!libOk()) await refreshHealth();
+  if (!libOk()){ notice = {kind: "err", text: libWhy()}; return drawEditor(); }
+  const d = ensureIds(JSON.parse(dataOf(draft))), lid = meta.lid;
+  try {
+    const r = await call("lib-save", {name: cleanName(d.title) || L("Untitled quiz", "Başlıksız quiz"), data: d, by: me()}, 15000);
+    if (lid) dropLocal(lid);
+    setDraft(d, {shared: r}); selQid = selQid || (d.questions[0] && d.questions[0].id);
+    notice = {kind: "info", text: L("Saved to the team. Send the share link to your teammates, or let them pick it from the list.", "Ekibe kaydedildi. Paylaşım linkini ekip arkadaşlarına gönder ya da listeden seçsinler.")};
+    await go(r.id, true);
+    showLink("share", shareURL(r.id), r.name);
+  } catch (e){ notice = {kind: "err", text: errText(e)}; drawEditor(); }
+}
+async function duplicateTeam(x){
+  try {
+    const r = await call("lib-get", {id: x.id}, 10000);
+    const d = cleanData(r.data); d.questions.forEach(q => { q.id = newQid(); });
+    await createQuiz(d, cleanName(r.name + L(" (copy)", " (kopya)")));
+  } catch (e){ notice = {kind: "err", text: errText(e)}; drawEditor(); }
+}
+async function deleteTeam(x){
+  if (!(await ask(L(`Delete “${x.name}” for the whole team? Nobody will be able to open it any more.`, `“${x.name}” tüm ekip için silinsin mi? Artık kimse açamayacak.`), L("Delete for everyone", "Herkes için sil"), true))) return false;
+  try { await call("lib-delete", {id: x.id}, 8000); } catch (e){ if (e.code !== "lib_not_found"){ notice = {kind: "err", text: errText(e)}; drawEditor(); return false; } }
+  if (linked() && meta.sid === x.id){ meta = {lid: null, sid: null, srev: 0, sbase: null, sname: null, sapi: null, sby: null, sat: 0}; saveMeta(); stopPull(); draft = null; store.del(K_DRAFT); }
+  notice = {kind: "info", text: L(`Deleted “${x.name}”.`, `“${x.name}” silindi.`)};
+  if (view === "library"){ await refreshLibrary(); drawLibrary(); } else go("library");
+  return true;
+}
+async function playTeam(x, b){
+  if (b) b.disabled = true;
+  try {
+    const r = await call("lib-get", {id: x.id}, 10000);
+    const d = cleanData(r.data), errs = validate(d), bad = Object.keys(errs).filter(k => k !== "all");
+    if (Object.keys(errs).length){
+      if (!(await leaveDraft())) return;
+      setDraft(d, {shared: r});
+      if (bad.length) selQid = d.questions[+bad[0]].id;
+      notice = {kind: "warn", text: L("This quiz is not ready yet: finish the marked questions, then press “Open a room”.", "Bu quiz henüz hazır değil: işaretli soruları tamamla, sonra “Oda aç”a bas.")};
+      return go(x.id);
+    }
+    await openRoom(toFile(d));
+  } catch (e){ notice = {kind: "err", text: e.message && !e.code ? e.message : errText(e)}; drawEditor(); }
+  finally { if (b) b.disabled = false; }
+}
+async function openRoom(file){   // throws Error(message) when the server can't run the quiz
+  const need = needs(file);
+  if (need.length){
+    const s = await refreshHealth();
+    if (!s) throw new Error(L(`Can't reach the quiz server (${apiLabel()}).`, `Quiz sunucusuna ulaşılamıyor (${apiLabel()}).`));
+    const missing = need.filter(f => !(s.features || []).includes(f));
+    if (missing.length) throw new Error(tooOld(missing));
+  }
+  const r = await call("create", {quiz: file}, 15000);
+  stopPull(); clearInterval(libTimer); closeMenu();
+  H = {api: API, room: r.room, key: r.key}; store.set(K_HOST, H);
+  hst = r.state; hv = r.state.v; screenKey = null;
+  render(); startHost();
+}
+
+/* ---------- new quiz: name + where to start from ---------- */
+function newQuizDialog(){
+  let m, pick = "blank";
+  const name = h("input", {class: "sinput", id: "newname", maxlength: 120, placeholder: L("e.g. Campus quiz", "ör. Kampüs quizi"), autocomplete: "off"});
+  const opts = [
+    {k: "blank", t: L("Blank", "Boş"), d: L("One empty question to start with", "Başlamak için tek bir boş soru")},
+    {k: "calculating-love", t: "Calculating Love", d: L("The talk's 7 questions (game theory, dating data)", "Konuşmanın 7 sorusu (oyun teorisi, flört verisi)")},
+    {k: "sample", t: L("Sample quiz", "Örnek quiz"), d: L("A short Turkish sample with every question type", "Her soru türünden kısa bir Türkçe örnek")}];
+  const grid = h("div", {class: "tpls", role: "radiogroup", "aria-label": L("Start from", "Başlangıç")});
+  const paint = () => grid.querySelectorAll(".tpl").forEach(b => b.setAttribute("aria-checked", b.dataset.k === pick ? "true" : "false"));
+  opts.forEach(o => grid.append(h("button", {class: "tpl", type: "button", role: "radio", "data-k": o.k, onclick: () => { pick = o.k; paint(); }},
+    h("b", {text: o.t}), h("span", {text: o.d}))));
+  paint();
+  const err = h("p", {class: "err", role: "alert"});
+  const where = libOk() ? L("Saved as a team quiz: everyone can see and edit it.", "Ekip quizi olarak kaydedilir: herkes görüp düzenleyebilir.")
+    : (libWhy() || "");
+  const form = h("form", {class: "dlgbody", novalidate: true},
+    h("h2", {text: L("New quiz", "Yeni quiz")}),
+    h("div", null, h("label", {class: "lbl2", for: "newname", text: L("Name", "Ad")}), name),
+    h("div", null, h("span", {class: "lbl2", text: L("Start from", "Başlangıç")}), grid),
+    h("p", {class: "help", text: where}), err,
+    h("div", {class: "dfoot"}, h("button", {class: "sbtn plain", type: "button", "data-dlg": "cancel", text: L("Cancel", "Vazgeç"), onclick: () => m.close()}),
+      h("button", {class: "sbtn primary", type: "submit", "data-dlg": "ok", text: L("Create", "Oluştur")})));
+  form.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    let d;
+    try { d = pick === "blank" ? {title: "", questions: [blank("choice")]} : await loadShipped(pick); }
+    catch (e){ err.textContent = L("Could not load the template: ", "Şablon yüklenemedi: ") + e.message; return; }
+    m.close();
+    createQuiz(d, cleanName(name.value) || (pick === "blank" ? "" : d.title));
   });
-  const move = d => { const j = i + d; const a = draft.questions; [a[i], a[j]] = [a[j], a[i]]; saveDraft(); drawEditor(); };
-  const head = h("div", {class: "qhead"}, h("span", {class: "n", text: (i + 1) + "."}), sel, h("span", {class: "grow"}),
-    h("button", {class: "ibtn", type: "button", title: L("Move up", "Yukarı taşı"), "aria-label": L("Move up", "Yukarı taşı"), "data-q": "up", disabled: i === 0, text: "↑", onclick: () => move(-1)}),
-    h("button", {class: "ibtn", type: "button", title: L("Move down", "Aşağı taşı"), "aria-label": L("Move down", "Aşağı taşı"), "data-q": "down", disabled: i === n - 1, text: "↓", onclick: () => move(1)}),
-    h("button", {class: "ibtn", type: "button", title: L("Delete", "Sil"), "aria-label": L("Delete question", "Soruyu sil"), "data-q": "del", text: "🗑",
-      onclick: () => { if (!q.text.trim() || confirm(L("Delete this question?", "Bu soru silinsin mi?"))){ draft.questions.splice(i, 1); saveDraft(); drawEditor(); } }}));
-  const id = "q" + i;
-  const text = h("textarea", {class: "field", id: id + "t", maxlength: 400, rows: 2, value: q.text, placeholder: L("The question", "Soru")});
+  m = modal(L("New quiz", "Yeni quiz"), form);
+  setTimeout(() => name.focus(), 0);
+}
+
+/* ====================================================================== the studio (one quiz) */
+const selIndex = () => { const i = draft.questions.findIndex(q => q.id === selQid); return i >= 0 ? i : (draft.questions.length ? 0 : -1); };
+function drawStudio(){
+  if (screenKey !== "editor" || view !== "studio" || !draft) return;
+  closeMenu();
+  const errs = validate(draft), i = selIndex();
+  if (i >= 0) selQid = draft.questions[i].id;
+  const title = h("input", {class: "titlein", id: "qtitle", maxlength: 120, value: draft.title, placeholder: L("Untitled quiz", "Başlıksız quiz"), "aria-label": L("Quiz title", "Quiz başlığı")});
+  title.addEventListener("input", () => { draft.title = title.value; saveDraft(); });
+  const imp = fileInput(async d => {
+    if (hasContent(draft) && !(await ask(L(`Replace the questions of this quiz with the ${d.questions.length} questions from the file?`, `Bu quizin soruları dosyadaki ${d.questions.length} soruyla değiştirilsin mi?`), L("Replace", "Değiştir"), true))) return;
+    draft.questions = ensureIds(d).questions; if (!cleanName(draft.title)) draft.title = d.title;
+    selQid = draft.questions.length ? draft.questions[0].id : null; saveDraft(); drawStudio();
+  });
+  const tools = btn("plain", L("Tools", "Araçlar"), ev => openMenu(ev.currentTarget, [
+    {label: L("Demo link (practice)", "Deneme linki (pratik)"), icon: "play", key: "demo", run: demoLink},
+    linked() ? {label: L("Share link", "Paylaşım linki"), icon: "link", key: "share", run: () => showLink("share", shareURL(meta.sid), shareName())} : null,
+    {label: L("Duplicate", "Kopyasını oluştur"), icon: "copy", key: "dup", run: () => { const d = JSON.parse(dataOf(draft)); d.questions.forEach(q => { q.id = newQid(); }); createQuiz(d, shareName() + L(" (copy)", " (kopya)")); }},
+    {sep: true},
+    {label: L("Download JSON", "JSON indir"), icon: "down", key: "export", run: () => downloadQuiz(draft)},
+    {label: L("Replace questions from JSON…", "Soruları JSON'dan yükle…"), icon: "upload", key: "import", run: () => imp.click()},
+    {label: L("Check the quiz server", "Quiz sunucusunu kontrol et"), icon: "refresh", key: "server", run: checkServerNotice},
+    {sep: true},
+    {label: linked() ? L("Delete for everyone…", "Herkes için sil…") : L("Delete from this browser…", "Bu tarayıcıdan sil…"), icon: "trash", key: "del", danger: true, run: deleteOpen}], "toolsmenu"), {id: "tools", icon: "chev"});
+  const crumb = h("a", {class: "crumb", id: "back", href: pageURL({host: "1"}), onclick: ev => { ev.preventDefault(); go("library"); }}, ico("back"), h("span", {text: L("Quizzes", "Quizler")}));
+  const where = linked() ? h("span", {class: "badge blue", title: L("Everyone in the team sees and edits this quiz", "Ekipteki herkes bu quizi görür ve düzenler")}, ico("cloud"), h("span", {text: L("Team quiz", "Ekip quizi")}))
+    : h("span", {class: "badge gray", title: L("Kept only in this browser", "Yalnızca bu tarayıcıda saklanır")}, ico("laptop"), h("span", {text: L("This browser only", "Yalnızca bu tarayıcı")}));
+  $("app").replaceChildren(h("div", {class: "studio studio-ui"},
+    pageHead(title, h("div", {class: "pmeta"}, where, h("span", {class: "schip", id: "savestate"}), imp),
+      [linked() ? btn("plain", L("Share", "Paylaş"), () => showLink("share", shareURL(meta.sid), shareName()), {id: "sharebtn", icon: "link"})
+        : libOk() ? btn("plain", L("Save to team", "Ekibe kaydet"), toTeam, {id: "toteam", icon: "cloud"}) : null,
+       tools,
+       btn("primary", L("Open a room", "Oda aç"), openRoomFromStudio, {id: "openroom", icon: "play"})], crumb),
+    noticeBox(),
+    h("p", {class: "err", id: "starterr", role: "alert"}),
+    h("div", {class: "sgrid"},
+      h("aside", {class: "scard qside", "aria-label": L("Questions", "Sorular")},
+        h("div", {class: "scard-head"}, h("h2", {class: "scard-title", text: L("Questions", "Sorular")}), h("span", {class: "pill", id: "qcount"}),
+          h("span", {class: "grow"}), h("span", {class: "csub", id: "qready"})),
+        h("ol", {class: "qlist", id: "qlist"}),
+        h("div", {class: "qside-foot"}, btn("plain wide", L("Add a question", "Soru ekle"), ev => addMenu(ev.currentTarget), {id: "addq", icon: "plus"}))),
+      h("section", {class: "scard qdetail", id: "qdetail"}))));
+  drawList(errs); drawDetail(errs);
+  paintStatus();
+}
+function drawList(errs){
+  const ol = $("qlist"); if (!ol) return;
+  errs = errs || validate(draft);
+  const n = draft.questions.length, bad = draft.questions.filter((q, i) => errs[i]).length;
+  $("qcount").textContent = String(n);
+  const r = $("qready"); r.className = "csub " + (bad || !n ? "warn" : "ok");
+  r.textContent = !n ? L("empty", "boş") : bad ? L(`${bad} to finish`, `${bad} eksik`) : L("ready to play", "oynamaya hazır");
+  ol.replaceChildren(...draft.questions.map((q, i) => {
+    const on = q.id === selQid, e = errs[i];
+    const tags = [TYPE_SHORT()[q.type]];
+    if (q.type !== "text" && q.poll) tags.push(L("poll", "anket"));
+    if (q.type === "text" && !q.accept.some(a => a.trim())) tags.push(L("open", "açık uçlu"));
+    if (q.anonymous) tags.push(L("anonymous", "anonim"));
+    return h("li", {class: "qitem" + (on ? " on" : "") + (e ? " bad" : ""), "data-qid": q.id},
+      h("button", {type: "button", class: "qpick", "aria-current": on ? "true" : null, title: e ? e.join(" ") : null, onclick: () => selectQ(q.id)},
+        h("span", {class: "qn", text: String(i + 1)}),
+        h("span", {class: "qbody"}, h("span", {class: "qtt" + (q.text.trim() ? "" : " empty"), text: q.text.trim() || L("Empty question", "Boş soru")}),
+          h("span", {class: "qtags", text: tags.join(" · ")})),
+        e ? h("span", {class: "qdot", "aria-label": L("unfinished", "eksik")}) : null));
+  }));
+  if (!n) ol.append(h("li", {class: "qempty muted", text: L("No questions yet.", "Henüz soru yok.")}));
+}
+function refreshSide(){   // after an edit in the detail panel: list, counters and the issue box, without touching the fields
+  const errs = validate(draft);
+  drawList(errs);
+  const box = $("qissues"), i = selIndex();
+  if (box){ const e = i >= 0 ? errs[i] : null; box.hidden = !e; box.textContent = e ? e.join(" ") : ""; }
+}
+function selectQ(qid, focus){
+  selQid = qid; drawList(); drawDetail();
+  const d = $("qdetail");
+  if (d && window.matchMedia("(max-width: 900px)").matches) d.scrollIntoView({block: "start", behavior: "smooth"});
+  if (focus){ const t = d && d.querySelector("textarea"); if (t) t.focus(); }
+}
+function addMenu(anchor){
+  openMenu(anchor, ["choice", "text", "number", "percent"].map(t => ({label: TYPE_NAMES()[t], key: "add-" + t, run: () => addQuestion(t)})), "addmenu");
+}
+function addQuestion(t){
+  const q = blank(t), i = selIndex();
+  draft.questions.splice(i < 0 ? draft.questions.length : i + 1, 0, q);
+  saveDraft(); selectQ(q.id, true);
+}
+const flagHelp = () => ({
+  anonymous: [L("Anonymous", "Anonim"), L("The screen shows only totals and the distribution, never who answered what.", "Ekran yalnızca toplamları ve dağılımı gösterir, kimin ne cevap verdiğini asla göstermez.")],
+  multi: [L("Several answers", "Birden fazla cevap"), L("Players can tick several options. Points: 1000 × (right − wrong ticks) ÷ correct options.", "Oyuncular birden fazla seçenek işaretleyebilir. Puan: 1000 × (doğru − yanlış işaret) ÷ doğru seçenek sayısı.")],
+  poll: [L("No correct answer (poll)", "Doğru cevap yok (anket)"), L("Nobody gets points; the screen shows how the room answered.", "Kimse puan almaz; ekran salonun nasıl cevap verdiğini gösterir.")]});
+function drawDetail(errs){
+  const box = $("qdetail"); if (!box) return;
+  errs = errs || validate(draft);
+  const i = selIndex();
+  if (i < 0){
+    box.removeAttribute("data-qid");
+    box.replaceChildren(h("div", {class: "empty big"}, h("b", {text: L("This quiz has no questions yet", "Bu quizde henüz soru yok")}),
+      h("p", {text: L("Pick a type to add the first one.", "İlkini eklemek için bir tür seç.")}),
+      h("div", {class: "row"}, ["choice", "text", "number", "percent"].map(t => btn("plain small", TYPE_NAMES()[t], () => addQuestion(t), {"data-add": t, icon: "plus"})))));
+    return;
+  }
+  const q = draft.questions[i], n = draft.questions.length, id = "q" + i;
+  box.dataset.qid = q.id; box.dataset.i = String(i);
+  const set = (k, v) => { q[k] = v; saveDraft(); refreshSide(); };
+  const redraw = () => { saveDraft(); drawList(); drawDetail(); };
+  // header: number, type, actions
+  const seg = h("div", {class: "seg", role: "radiogroup", "aria-label": L("Question type", "Soru türü")},
+    ["choice", "text", "number", "percent"].map(t => h("button", {type: "button", role: "radio", class: "segb", "data-type": t, "aria-checked": q.type === t ? "true" : "false",
+      onclick: () => { if (q.type === t) return; const b = blank(t); b.id = q.id; b.text = q.text; b.note = q.note; b.anonymous = !!q.anonymous; draft.questions[i] = b; redraw(); }}, TYPE_SHORT()[t])));
+  const move = d => { const a = draft.questions, j = i + d; [a[i], a[j]] = [a[j], a[i]]; redraw(); };
+  const head = h("div", {class: "scard-head qdhead"},
+    h("h2", {class: "scard-title", text: L(`Question ${i + 1}`, `Soru ${i + 1}`)}), h("span", {class: "csub", text: L(`of ${n}`, `/ ${n}`)}),
+    seg, h("span", {class: "grow"}),
+    h("div", {class: "qtools"},
+      iconBtn("up", L("Move up", "Yukarı taşı"), () => move(-1), {disabled: i === 0, "data-q": "up"}),
+      iconBtn("down", L("Move down", "Aşağı taşı"), () => move(1), {disabled: i === n - 1, "data-q": "down"}),
+      iconBtn("copy", L("Duplicate question", "Soruyu çoğalt"), () => { const c = JSON.parse(JSON.stringify(q)); c.id = newQid(); draft.questions.splice(i + 1, 0, c); saveDraft(); selectQ(c.id); }, {"data-q": "dup"}),
+      iconBtn("trash", L("Delete question", "Soruyu sil"), async () => {
+        if (q.text.trim() && !(await ask(L(`Delete question ${i + 1}?`, `${i + 1}. soru silinsin mi?`), L("Delete", "Sil"), true))) return;
+        draft.questions.splice(i, 1); const nx = draft.questions[Math.min(i, draft.questions.length - 1)]; selQid = nx ? nx.id : null; redraw(); }, {"data-q": "del", class: "ibtn2 danger"})));
+  const field = (label, el, help) => h("div", {class: "fld"}, h("label", {class: "lbl2", for: el.id, text: label}), el, help ? h("p", {class: "help", text: help}) : null);
+  const inp = (k, attrs) => { const e = h("input", Object.assign({class: "sinput", id: id + k, value: q[k] == null ? "" : q[k]}, attrs || {})); e.addEventListener("input", () => set(k, e.value)); return e; };
+  const text = h("textarea", {class: "sinput qtext-in", id: id + "t", maxlength: 400, rows: 3, value: q.text, placeholder: L("Type the question…", "Soruyu yaz…")});
   text.addEventListener("input", () => set("text", text.value));
-  const field = (label, el, help) => h("div", null, h("label", {class: "lbl", for: el.id, text: label}), el, help ? h("p", {class: "help", style: "margin:4px 0 0", text: help}) : null);
-  const inp = (k, attrs) => { const e = h("input", Object.assign({class: "field", id: id + k, value: q[k] == null ? "" : q[k]}, attrs || {})); e.addEventListener("input", () => set(k, e.value)); return e; };
-  const flag = (k, label, help, redraw) => {   // a checkbox option of the question
-    const c = h("input", {type: "checkbox", id: id + "f" + k, "data-flag": k, checked: !!q[k]});
+  // the answer, by type
+  let answer, answerTitle;
+  if (q.type === "choice"){
+    const multi = !!q.multi, poll = !!q.poll;
+    if (multi && !Array.isArray(q.corrects)) q.corrects = [q.correct || 0];
+    answerTitle = poll ? L("Options · a poll, no correct one", "Seçenekler · anket, doğrusu yok") : multi ? L("Options · tick every correct one", "Seçenekler · her doğruyu işaretle") : L("Options · tick the correct one", "Seçenekler · doğruyu işaretle");
+    answer = h("div", {class: "opts"}, q.options.map((o, j) => {
+      const mark = poll ? null : multi
+        ? h("input", {type: "checkbox", class: "okmark", name: id + "m", checked: q.corrects.includes(j), "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`),
+            onchange: ev => { const s_ = new Set(q.corrects); if (ev.target.checked) s_.add(j); else s_.delete(j); q.corrects = [...s_].sort((x, y) => x - y); saveDraft(); refreshSide(); }})
+        : h("input", {type: "radio", class: "okmark", name: id + "c", checked: q.correct === j, "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`), onchange: () => set("correct", j)});
+      const t = h("input", {class: "sinput", id: id + "o" + j, value: o, maxlength: 120, placeholder: L("Option ", "Seçenek ") + LETTERS[j], "aria-label": L("Option ", "Seçenek ") + LETTERS[j]});
+      t.addEventListener("input", () => { q.options[j] = t.value; saveDraft(); refreshSide(); });
+      return h("div", {class: "optrow2" + (!poll && (multi ? q.corrects.includes(j) : q.correct === j) ? " right" : "")}, h("span", {class: "opt-letter c" + j, text: LETTERS[j]}), t, mark,
+        iconBtn("plus", L("Remove option", "Seçeneği sil"), () => {
+          q.options.splice(j, 1);
+          if (q.correct >= q.options.length || q.correct === j) q.correct = 0; else if (q.correct > j) q.correct--;
+          if (Array.isArray(q.corrects)) q.corrects = q.corrects.filter(x => x !== j).map(x => (x > j ? x - 1 : x));
+          redraw(); }, {disabled: q.options.length <= 2, class: "ibtn2 x"}));
+    }), q.options.length < 6 ? btn("ghost small", L("Add option", "Seçenek ekle"), () => { q.options.push(""); redraw(); setTimeout(() => { const e = $(id + "o" + (q.options.length - 1)); if (e) e.focus(); }, 0); }, {icon: "plus", id: "addopt"}) : null);
+  } else if (q.type === "text"){
+    answerTitle = L("Accepted answers", "Kabul edilen cevaplar");
+    const ta = h("textarea", {class: "sinput", id: id + "a", rows: 3, value: q.accept.join("\n"), placeholder: L("one accepted answer per line", "her satıra bir kabul edilen cevap")});
+    ta.addEventListener("input", () => set("accept", ta.value.split("\n")));
+    answer = h("div", null, ta, h("p", {class: "help", text: L("One per line. Capitals, extra spaces and I/İ/ı don't matter. Empty = an open question: no points, the answers appear on the screen.",
+      "Her satıra bir tane. Büyük/küçük harf, fazla boşluk ve I/İ/ı fark etmez. Boş = açık uçlu soru: puan yok, cevaplar ekranda görünür.")}));
+  } else {
+    const pc = q.type === "percent";
+    answerTitle = q.poll ? L("Answer · a poll", "Cevap · anket") : L("Correct answer and scoring", "Doğru cevap ve puanlama");
+    const unit = pc ? null : field(L("Unit (optional)", "Birim (isteğe bağlı)"), inp("unit", {maxlength: 20, placeholder: L("e.g. km", "ör. km")}));
+    answer = q.poll ? h("div", {class: "grid3"}, unit, h("p", {class: "help", text: L("No correct answer, no points. The screen shows a histogram with the average and median.", "Doğru cevap yok, puan yok. Ekran ortalama ve medyanla bir histogram gösterir.")}))
+      : h("div", null, h("div", {class: "grid3"},
+          field(L("Correct answer", "Doğru cevap") + (pc ? " (0–100)" : ""), inp("answer", {inputmode: "decimal"})),
+          unit,
+          field(L("Tolerance", "Tolerans"), inp("tolerance", {inputmode: "decimal", placeholder: pc ? "25" : L("half the answer", "cevabın yarısı")})),
+          field(L("Lowest that scores", "Puan alan en düşük"), inp("low", {inputmode: "decimal", placeholder: L("answer − tolerance", "cevap − tolerans")})),
+          field(L("Highest that scores", "Puan alan en yüksek"), inp("high", {inputmode: "decimal", placeholder: L("answer + tolerance", "cevap + tolerans")}))),
+        h("p", {class: "help", text: L("Exact = 1000 points, falling in a straight line to 0 at the lowest and highest scoring answers (empty: the answer ∓ the tolerance).",
+          "Tam isabet 1000 puan; puan alan en düşük ve en yüksek cevaba doğru düz bir çizgiyle 0'a iner (boşsa: cevap ∓ tolerans).")}));
+  }
+  // settings: switches with one line of help each
+  const sw = k => {
+    const [t, d] = flagHelp()[k];
+    const c = h("input", {type: "checkbox", id: id + "f" + k, "data-flag": k, checked: !!q[k], role: "switch"});
     c.addEventListener("change", () => {
       q[k] = c.checked;
       if (k === "multi" && c.checked && !(q.corrects && q.corrects.length)) q.corrects = q.poll ? [] : [q.correct || 0];
       if (k === "multi" && !c.checked && q.corrects && q.corrects.length) q.correct = q.corrects[0];
-      saveDraft(); if (redraw) drawEditor();
+      if (k === "anonymous"){ saveDraft(); refreshSide(); } else redraw();
     });
-    return h("label", {class: "flag", for: c.id, title: help || null}, c, h("span", {text: label}));
+    return h("label", {class: "setrow", for: c.id}, h("span", {class: "setx"}, h("b", {text: t}), h("span", {text: d})), h("span", {class: "switch"}, c, h("i")));
   };
-  const flags = h("div", {class: "flags"},
-    flag("anonymous", L("Anonymous", "Anonim"), L("The host screen shows only totals and the distribution, never who answered what.", "Sunucu ekranı yalnızca toplamları ve dağılımı gösterir, kimin ne cevap verdiğini asla göstermez.")),
-    q.type === "choice" ? flag("multi", L("Several answers", "Birden fazla cevap"), L("Players can tick several options.", "Oyuncular birden fazla seçenek işaretleyebilir."), true) : null,
-    q.type !== "text" ? flag("poll", L("No correct answer (poll)", "Doğru cevap yok (anket)"), L("Nobody gets points; the host shows the distribution.", "Kimse puan almaz; sunucu dağılımı gösterir."), true) : null);
-  let body;
-  if (q.type === "choice"){
-    const multi = !!q.multi, poll = !!q.poll;
-    if (multi && !Array.isArray(q.corrects)) q.corrects = [q.correct || 0];
-    const rows = q.options.map((o, j) => {
-      const mark = poll ? null : multi
-        ? h("input", {type: "checkbox", name: id + "m", checked: q.corrects.includes(j), "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`),
-            onchange: ev => { const set_ = new Set(q.corrects); if (ev.target.checked) set_.add(j); else set_.delete(j); q.corrects = [...set_].sort((x, y) => x - y); saveDraft(); }})
-        : h("input", {type: "radio", name: id + "c", checked: q.correct === j, "aria-label": L(`Option ${LETTERS[j]} is correct`, `${LETTERS[j]} seçeneği doğru`), onchange: () => set("correct", j)});
-      const t = h("input", {class: "field", id: id + "o" + j, value: o, maxlength: 120, placeholder: L("Option ", "Seçenek ") + LETTERS[j], "aria-label": L("Option ", "Seçenek ") + LETTERS[j]});
-      t.addEventListener("input", () => { q.options[j] = t.value; saveDraft(); });
-      return h("div", {class: "optrow"}, h("span", {class: "opt-letter c" + j, text: LETTERS[j]}), mark, t,
-        h("button", {class: "ibtn", type: "button", disabled: q.options.length <= 2, title: L("Remove option", "Seçeneği sil"), "aria-label": L("Remove option", "Seçeneği sil"), text: "✕",
-          onclick: () => {
-            q.options.splice(j, 1);
-            if (q.correct >= q.options.length || q.correct === j) q.correct = 0; else if (q.correct > j) q.correct--;
-            if (Array.isArray(q.corrects)) q.corrects = q.corrects.filter(x => x !== j).map(x => (x > j ? x - 1 : x));
-            saveDraft(); drawEditor(); }}));
-    });
-    body = h("div", {style: "display:flex;flex-direction:column;gap:8px"},
-      h("p", {class: "lbl", text: poll ? L("Options (a poll: no correct one)", "Seçenekler (anket: doğrusu yok)") : multi ? L("Options (tick every correct one)", "Seçenekler (her doğruyu işaretle)") : L("Options (tick the correct one)", "Seçenekler (doğruyu işaretle)")}), rows,
-      q.options.length < 6 ? h("button", {class: "btn ghost small", type: "button", style: "align-self:flex-start", text: L("+ Option", "+ Seçenek"), onclick: () => { q.options.push(""); saveDraft(); drawEditor(); }}) : null,
-      multi && !poll ? h("p", {class: "help", text: L("Points: 1000 × (right ticks − wrong ticks) ÷ number of correct options, never below 0.", "Puan: 1000 × (doğru işaret − yanlış işaret) ÷ doğru seçenek sayısı, 0'ın altına inmez.")}) : null);
-  } else if (q.type === "text"){
-    const ta = h("textarea", {class: "field", id: id + "a", rows: 3, value: q.accept.join("\n"), placeholder: L("one accepted answer per line", "her satıra bir kabul edilen cevap")});
-    ta.addEventListener("input", () => set("accept", ta.value.split("\n")));
-    body = field(L("Accepted answers", "Kabul edilen cevaplar"), ta, L("One per line. Capitals, extra spaces and I/İ/ı don't matter. Leave empty for an open question: no points, the answers are shown on the screen.",
-      "Her satıra bir tane. Büyük/küçük harf, fazla boşluk ve I/İ/ı fark etmez. Açık soru için boş bırak: puan yok, cevaplar ekranda gösterilir."));
-  } else {
-    const pc = q.type === "percent";
-    const unit = pc ? null : field(L("Unit (optional)", "Birim (isteğe bağlı)"), inp("unit", {maxlength: 20, placeholder: L("e.g. km", "ör. km")}));
-    body = q.poll ? h("div", {class: "grid3"}, unit, h("p", {class: "help", style: "align-self:end", text: L("A poll: no correct answer, no points. The host shows a histogram with the average and median.", "Anket: doğru cevap yok, puan yok. Sunucu ortalama ve medyanla bir histogram gösterir.")}))
-      : h("div", null, h("div", {class: "grid3"},
-        field(L("Correct answer", "Doğru cevap") + (pc ? " (0–100)" : ""), inp("answer", {inputmode: "decimal"})),
-        unit,
-        field(L("Tolerance (optional)", "Tolerans (isteğe bağlı)"), inp("tolerance", {inputmode: "decimal", placeholder: pc ? "25" : L("half the answer", "cevabın yarısı")})),
-        field(L("Lowest scoring answer (optional)", "Puan alan en düşük cevap (isteğe bağlı)"), inp("low", {inputmode: "decimal", placeholder: L("answer − tolerance", "cevap − tolerans")})),
-        field(L("Highest scoring answer (optional)", "Puan alan en yüksek cevap (isteğe bağlı)"), inp("high", {inputmode: "decimal", placeholder: L("answer + tolerance", "cevap + tolerans")}))),
-        h("p", {class: "help", style: "margin-top:6px", text: L("Exact = 1000 points, falling in a straight line to 0 at the lowest and highest scoring answers (when empty: the answer ∓ the tolerance). Outside them: 0.",
-          "Tam isabet 1000 puan; puan alan en düşük ve en yüksek cevaba doğru düz bir çizgiyle 0'a iner (boşsa: cevap ∓ tolerans). Dışında: 0.")}));
-  }
-  const note = h("input", {class: "field", id: id + "n", maxlength: 400, value: q.note || "", placeholder: L("e.g. the source, shown with the answer", "ör. kaynak, cevapla birlikte gösterilir")});
+  const note = h("input", {class: "sinput", id: id + "n", maxlength: 400, value: q.note || "", placeholder: L("e.g. the source, shown with the answer", "ör. kaynak, cevapla birlikte gösterilir")});
   note.addEventListener("input", () => set("note", note.value));
-  return h("section", {class: "card qcard", "data-qid": q.id, "data-i": String(i), "aria-label": L("Question ", "Soru ") + (i + 1)}, head,
-    field(L("Question", "Soru"), text), flags, body,
-    field(L("Note on the answer screen (optional)", "Cevap ekranında not (isteğe bağlı)"), note),
-    errs ? h("p", {class: "qerr", text: errs.join(" ")}) : null);
+  const e = errs[i];
+  box.replaceChildren(head,
+    h("div", {class: "qform"},
+      h("div", {class: "snotice warn small", id: "qissues", role: "status", hidden: !e, text: e ? e.join(" ") : ""}),
+      field(L("Question", "Soru"), text),
+      h("div", {class: "fld"}, h("span", {class: "lbl2", text: answerTitle}), answer),
+      h("div", {class: "fld"}, h("span", {class: "lbl2", text: L("Settings", "Ayarlar")}),
+        h("div", {class: "sets"}, sw("anonymous"), q.type === "choice" ? sw("multi") : null, q.type !== "text" ? sw("poll") : null)),
+      field(L("Note on the answer screen (optional)", "Cevap ekranında not (isteğe bağlı)"), note)),
+    h("div", {class: "qdfoot"},
+      btn("plain small", L("Previous", "Önceki"), () => selectQ(draft.questions[i - 1].id), {icon: "back", disabled: i === 0, id: "qprev"}),
+      h("span", {class: "grow"}),
+      i < n - 1 ? btn("plain small rev", L("Next", "Sonraki"), () => selectQ(draft.questions[i + 1].id), {icon: "next", id: "qnext"})
+        : btn("plain small", L("Add a question", "Soru ekle"), ev => addMenu(ev.currentTarget), {icon: "plus", id: "qaddend"})));
 }
+function paintStatus(){
+  const el = $("savestate"); if (!el || !draft) return;
+  let cls = "", t;
+  if (!linked()) t = L("Saved in this browser", "Bu tarayıcıda kaydedildi");
+  else if (sync.state === "offline"){ cls = "stale"; t = L("Offline · kept here, will be sent", "Çevrimdışı · burada tutuluyor, gönderilecek"); }
+  else if (sync.state === "error"){ cls = "err"; t = L("Not saved: ", "Kaydedilmedi: ") + (sync.err || ""); }
+  else if (sDirty() || sync.state === "saving"){ cls = "busy"; t = L("Saving…", "Kaydediliyor…"); }
+  else {
+    const who = meta.sby || "", when = relTime(meta.sat);
+    t = sync.note && Date.now() - sync.noteAt < 90000 ? L(`Updated with ${sync.note}'s changes · ${when}`, `${sync.note} değiştirdi · ${when}`)
+      : L("Saved", "Kaydedildi") + (who ? " · " + who : "") + (when ? " · " + when : "");
+  }
+  el.className = "schip " + cls; el.textContent = t;
+  el.title = linked() ? L("Every change is saved on the quiz server for the whole team.", "Her değişiklik tüm ekip için quiz sunucusuna kaydedilir.") : L("Kept in this browser's storage.", "Bu tarayıcının deposunda saklanır.");
+}
+setInterval(() => { if (screenKey === "editor" && view === "studio") paintStatus(); }, 20000);
+function redrawKeepFocus(){   // rebuild the studio after someone else's change without losing the field being typed in
+  if (screenKey !== "editor" || view !== "studio") return;
+  const a = document.activeElement; let f = null;
+  if (a && a.id && $("app").contains(a)){
+    const card = a.closest("#qdetail");
+    f = {id: a.id, qid: card ? card.dataset.qid : null, i: card ? card.dataset.i : null, s: a.selectionStart, e: a.selectionEnd};
+  }
+  const y = window.scrollY;
+  if (f && f.qid) selQid = f.qid;
+  drawStudio();
+  window.scrollTo(0, y);
+  if (!f) return;
+  let id = f.id;
+  if (f.qid && f.id.indexOf("q" + f.i) === 0){ const j = draft.questions.findIndex(q => q.id === f.qid); if (j < 0) return; id = "q" + j + f.id.slice(("q" + f.i).length); }
+  const el = $(id);
+  if (el){ el.focus({preventScroll: true}); try { if (f.s != null) el.setSelectionRange(f.s, f.e); } catch (e) {} }
+}
+function firstBad(errs){ const k = Object.keys(errs).filter(x => x !== "all").map(Number).sort((a, b) => a - b)[0]; return k == null ? null : draft.questions[k]; }
+async function openRoomFromStudio(){
+  const errs = validate(draft), out = $("starterr"), b = $("openroom");
+  if (Object.keys(errs).length){
+    const q = firstBad(errs); if (q) selectQ(q.id);
+    out.textContent = errs.all ? errs.all.join(" ") : L(`${Object.keys(errs).length} question(s) to finish first: they are marked in the list.`, `Önce ${Object.keys(errs).length} soruyu tamamla: listede işaretliler.`);
+    return;
+  }
+  out.textContent = ""; if (b) b.disabled = true;
+  if (linked()) flush();
+  try { await openRoom(toFile(draft)); }
+  catch (e){ out.textContent = e.message && !e.code ? e.message : errText(e); if (b) b.disabled = false; }
+}
+async function demoLink(){
+  const errs = validate(draft);
+  if (Object.keys(errs).length){ const q = firstBad(errs); if (q) selectQ(q.id); $("starterr").textContent = L("A demo needs a complete quiz: finish the marked questions first.", "Deneme için quiz eksiksiz olmalı: önce işaretli soruları tamamla."); return; }
+  try { showLink("demo", await demoLinkFor(toFile(draft)), shareName()); }
+  catch (e){ $("starterr").textContent = linkErrText(e.code === "bad_quiz" || e.code === "bad_input" ? e : {code: "broken"}); }
+}
+async function checkServerNotice(){
+  const s = await refreshHealth();
+  const need = needs(toFile(draft)).filter(f => !(s && (s.features || []).includes(f)));
+  notice = !s ? {kind: "err", text: L(`✗ Can't reach the quiz server at ${apiLabel()}.`, `✗ ${apiLabel()} adresindeki quiz sunucusuna ulaşılamıyor.`)}
+    : need.length ? {kind: "err", text: tooOld(need)}
+    : {kind: "info", text: L(`✓ Quiz server reachable: ${apiLabel()} (version ${s.version}).`, `✓ Quiz sunucusuna ulaşılıyor: ${apiLabel()} (sürüm ${s.version}).`) + (libOk() ? "" : " " + libWhy())};
+  drawStudio();
+}
+async function deleteOpen(){
+  if (linked()) return deleteTeam({id: meta.sid, name: shareName()});
+  if (!(await ask(L(`Delete “${shareName()}” from this browser? This cannot be undone.`, `“${shareName()}” bu tarayıcıdan silinsin mi? Geri alınamaz.`), L("Delete", "Sil"), true))) return;
+  if (meta.lid) dropLocal(meta.lid);
+  meta.lid = null; saveMeta(); draft = null; store.del(K_DRAFT);
+  go("library");
+}
+document.addEventListener("keydown", ev => {   // Alt+↑ / Alt+↓: previous / next question
+  if (screenKey !== "editor" || view !== "studio" || !ev.altKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") || $("qdlg")) return;
+  const i = selIndex(), j = i + (ev.key === "ArrowUp" ? -1 : 1);
+  if (i < 0 || j < 0 || j >= draft.questions.length) return;
+  ev.preventDefault(); selectQ(draft.questions[j].id);
+});
+
+/* ---------- an edit link (#q=…): the quiz opens here as a quiz of this browser, ready to be saved to the team ---------- */
+async function takeEditLink(data){
+  history.replaceState(null, "", location.pathname + location.search);   // a reload must not open it again
+  let d;
+  try { d = fromFile(await unpackQuiz(data)); }
+  catch (e){ notice = {kind: "err", text: L("Could not open the edit link: ", "Düzenleme linki açılamadı: ") + linkErrText(e instanceof LinkError ? e : {code: "broken"})}; return false; }
+  if (!(await leaveDraft())) return false;
+  setDraft(d, {}); saveLocalCopy();
+  notice = {kind: "info", text: L("Opened from an edit link and kept in this browser.", "Düzenleme linkinden açıldı ve bu tarayıcıda saklandı."), action: libOk() ? {label: L("Save to team", "Ekibe kaydet"), run: toTeam} : null};
+  return true;
+}
+
 
 /* ====================================================================== DEMO (#demo=…: one person, no server)
  * The quiz comes from the link, is checked with the server's own rules (js/quiz-score.js, a port of quiz_server.py) and is

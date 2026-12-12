@@ -20,12 +20,12 @@ browsers send no preflight. Secrets travel in the body, never in the URL.
     POST /api/answer   {room, id, token, q, answer}   {ok, answer}                 player answers (until reveal)
     POST /api/react    {emoji, cid}                   {ok, seq, wait}              live reaction from a phone (1.2)
     POST /api/reactions {after}                       {cursor, reactions:[{seq, emoji}]}   presenter screen poll (1.2)
-    POST /api/lib-list  {}                            {quizzes:[{id, name, rev, updated, count}]}   shared quizzes (1.3)
-    POST /api/lib-get   {id, rev?}                    {id, name, rev, updated, data}, or {rev, same}
-    POST /api/lib-save  {id?, rev?, name, data}       {id, name, rev, updated}; 409 "conflict" with the current copy
+    POST /api/lib-list  {}                            {quizzes:[{id, name, rev, updated, by, count}]}   shared quizzes (1.3)
+    POST /api/lib-get   {id, rev?}                    {id, name, rev, updated, by, data}, or {rev, same}
+    POST /api/lib-save  {id?, rev?, name, data, by?}  {id, name, rev, updated, by}; 409 "conflict" with the current copy
     POST /api/lib-delete {id}                         {ok}
 
-Shared quizzes (1.3) are the quiz editor's drafts, kept on the server so that several people edit the same quiz: every
+Shared quizzes (1.3; 1.4 adds "by", the name typed in the editor, so the list shows who changed a quiz last) are the quiz editor's drafts, kept on the server so that several people edit the same quiz: every
 change in an editor that is linked to a shared quiz is saved here within a second, and the other editors pick it up
 within a few seconds. A save names the revision it was made from (rev); if someone else saved in between, the reply is
 409 "conflict" with the current copy, and the editor merges (question by question) and saves again. There is no
@@ -59,7 +59,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-VERSION = "1.3"
+VERSION = "1.4"
 # what this server can do beyond 1.0; quiz.html reads it from /api/health before it opens a room
 FEATURES = ["bounds", "anonymous", "multi", "poll", "react", "library"]
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
@@ -759,7 +759,7 @@ def lib_clean_data(data):
 
 
 def lib_public(e, data=True):
-    out = {"id": e["id"], "name": e["name"], "rev": e["rev"], "updated": e["updated"]}
+    out = {"id": e["id"], "name": e["name"], "rev": e["rev"], "updated": e["updated"], "by": e.get("by", "")}
     if data:
         out["data"] = e["data"]
     else:
@@ -784,6 +784,7 @@ def do_lib_get(body):
 def do_lib_save(body):
     name = clean_str(body.get("name"), TITLE_MAX, "name")
     data = lib_clean_data(body.get("data"))
+    by = clean_str(body.get("by"), NAME_MAX, "by", allow_empty=True)   # who saved (the editor's name, as typed there)
     with LOCK:
         if body.get("id") is None:
             if len(LIB) >= LIB_MAX:
@@ -792,12 +793,12 @@ def do_lib_save(body):
                 x = "".join(secrets.choice(LIB_ID_ALPHABET) for _ in range(8))
                 if x not in LIB:
                     break
-            e = LIB[x] = {"id": x, "name": name, "rev": 1, "updated": now(), "data": data}
+            e = LIB[x] = {"id": x, "name": name, "rev": 1, "updated": now(), "by": by, "created": now(), "created_by": by, "data": data}
         else:
             e = lib_get_entry(body.get("id"))
             if body.get("rev") != e["rev"]:
                 raise Err(409, "conflict", "someone else saved this quiz in the meantime", current=lib_public(e))
-            e.update(name=name, rev=e["rev"] + 1, updated=now(), data=data)
+            e.update(name=name, rev=e["rev"] + 1, updated=now(), by=by, data=data)
         LIB_DIRTY.set()
         DIRTY.set()
         return lib_public(e, data=False)

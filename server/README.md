@@ -104,7 +104,7 @@ ssh root@mutercimhane.net 'cd /root/quiz-server && bash install.sh'
 
 `install.sh` copies the new `quiz_server.py` to `/opt/quiz/` and restarts the service; the proxy rule does not change.
 The restart takes about a second; phones and the host screen keep retrying and carry on by themselves.
-Check <https://mutercimhane.net/quiz-api/api/health>: it must now say `"version":"1.3"`, with `"react"` and `"library"` in its `features` list.
+Check <https://mutercimhane.net/quiz-api/api/health>: it must now say `"version":"1.4"`, with `"react"` and `"library"` in its `features` list.
 
 A room that is running survives the update: the server writes every change to `/var/lib/quiz/state.json` and reads it
 back when it starts. This also holds across the 1.0 → 1.1 update: a snapshot written by 1.0 in the middle of a question
@@ -130,7 +130,11 @@ someone else saved in between) and `lib-delete {id}`. They are kept in `/var/lib
 snapshot, mode 0600, never served), never expire, at most 500 quizzes of up to 256 KB each. There is no password: anyone
 who can reach the API can list, change and delete them. Updating to 1.3 is the same re-run of `install.sh`; afterwards
 <https://mutercimhane.net/quiz-api/api/health> says `"version":"1.3"` with `"library"` in `features`. With an older
-server the editor still works as before and says so when someone presses "☁ Save on server".
+server the quiz studio keeps quizzes in the browser and says why.
+
+**1.4** adds who saved: `lib-save` takes `by` (the name typed in the quiz studio, up to 30 characters) and `lib-list` /
+`lib-get` return it, so the studio's list shows "Ayşe · 5 min ago". Same re-run of `install.sh`; health then says
+`"version":"1.4"`. A 1.3 server still works with the new page; it just shows no names.
 
 ## Day-to-day
 
